@@ -9,7 +9,7 @@
  *  4. 纯超时等待（条件恒假）
  *  5. 组合等待（条件 + 超时）
  *  6. asyncFast 栈帧协程
- *  7. asyncFast 嵌套 LIFO（inner 存活时 outer 必须暂缓）
+ *  7. asyncFast 嵌套：inner 存活时 outer 可运行/挂起，但不得提前退出
  *  8. 多次等待后的自动堆帧迁移任务
  *  9. Async_GetDebugInfo / 时间戳诊断
  *
@@ -265,11 +265,13 @@ static void task_static(void)
     ++g_static_runs;
 }
 
-/* asyncFast LIFO 嵌套：outer 创建 inner 后 Yield；调度器在 inner 存活期间
- * 必须暂缓 outer（共享栈不能覆盖），inner 退出后 outer 才能恢复。 */
+/* asyncFast 嵌套：inner 存活期间 outer 可以运行/挂起（FP/SP 分离保护栈帧），
+ * 但 outer 不得提前返回；inner 退出后 outer 才能退出。 */
 static volatile uint32_t g_fast_outer_started;
 static volatile uint32_t g_fast_outer_done;
 static volatile uint32_t g_fast_outer_after;
+static volatile uint32_t g_fast_outer_early;
+static volatile uint32_t g_fast_outer_local_ok;
 static volatile uint32_t g_fast_inner_started;
 static volatile uint32_t g_fast_inner_done;
 static volatile uint32_t g_fast_inner_yields;
@@ -288,8 +290,16 @@ AsyncEnd
 AsyncFast(void, task_fast_outer, (void))
 {
     g_fast_outer_started = 1;
+    volatile uint32_t guard = 0xC0DEC0DEu;
     (void)Async_TaskCreate(task_fast_inner);
-    Async_Yield();
+    /* 内层挂起期间外层可以运行，但必须等内层退出后才能返回。 */
+    while (!g_fast_inner_done) {
+        ++g_fast_outer_early;
+        Async_Yield();
+    }
+    if (guard == 0xC0DEC0DEu) {
+        ++g_fast_outer_local_ok;
+    }
     g_fast_outer_after = g_fast_inner_done;
     g_fast_outer_done = 1;
 }
@@ -381,14 +391,16 @@ Async(void, runner, (void))
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_static_runs == 1, "static TCB ran", g_static_runs);
 
-    /* 7) asyncFast 嵌套 LIFO：inner 未退出前 outer 不得恢复 */
+    /* 7) asyncFast 嵌套：inner 存活时 outer 可运行但不能退出 */
     check(Async_TaskCreate(task_fast_outer) == ASYNC_OK, "create fast outer", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(10));
     check(g_fast_outer_started == 1, "fast outer started", g_fast_outer_started);
     check(g_fast_inner_started == 1 && g_fast_inner_yields == 3 && g_fast_inner_done == 1,
           "fast inner completed", g_fast_inner_yields);
     check(g_fast_outer_done == 1 && g_fast_outer_after == 1,
-          "fast LIFO outer resumed after inner", g_fast_outer_after);
+          "fast exit order after inner", g_fast_outer_after);
+    check(g_fast_outer_early > 0, "fast outer ran while inner suspended", g_fast_outer_early);
+    check(g_fast_outer_local_ok == 1, "fast outer locals preserved", g_fast_outer_local_ok);
 
     /* 7.5) Async 乱序退出 */
     st = Async_WaitInstall(&g_oo_wait_a, cond_never, 0, NULL, 0);

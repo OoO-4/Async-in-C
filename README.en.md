@@ -7,14 +7,14 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.5 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.6 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
 | Area | Status |
 | --- | --- |
 | `Async` automatic on-demand frames | ✅ entry mallocs the exact current frame size, copies it to the heap; exit copies back and frees; no fixed per-task stack size |
-| `AsyncFast` shared stack | ✅ no allocation/migration; strict LIFO; scheduler defers non-top fast tasks |
+| `AsyncFast` shared stack | ✅ no allocation/migration; internal suspend/run/block may interleave; entry/exit order checked on exit |
 | Suspension points | ✅ forced-inline header macros save the coroutine's own FP/PC/SP |
 | Wait/notify | ✅ integer-index condition callbacks; ISR only pushes a lock-free wake ring |
 | Software timers | ✅ host tests + QEMU timeout/combined-wait runtime tests |
@@ -32,8 +32,9 @@ It is still an experimental project — review §7/§8 limitations before produc
   valid. Exit copies the frame back, frees it and restores FP/SP. Multiple suspended `Async`
   functions each own their heap frame — no fixed per-task stack, avoiding over/under-allocation.
 - **`AsyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
-  the boundary; suspended frames stay on the shared stack. Strict **LIFO** is required; the
-  scheduler defers non-top fast tasks so their frames cannot be overwritten.
+  the boundary; suspended frames stay on the shared stack. Entry/exit order is inner-first;
+  internal suspend/run/block may interleave. Non-top fast tasks are no longer deferred: the
+  exit path checks `fast_top` and rejects an outer task returning before its inner frames.
 - **No IRQ masking / hardware atomics**: ISR side only sets software flags/pushes a lock-free
   wake ring; lists/timers/run queue are manipulated in task context.
 - **Unified waiting** for condition/timeout/combined waits; **portable** CPU layer.
@@ -111,7 +112,7 @@ will be overwritten while suspended.
 | --- | --- | --- |
 | Frame | exact heap frame, allocated automatically at entry | shared stack, no transfer |
 | Suspended frame | persistent heap frame per task | remains on shared stack |
-| Multiple simultaneous suspensions | supported, each own heap frame | LIFO only; non-top fast tasks deferred |
+| Multiple simultaneous suspensions | supported, each own heap frame | supported; entry/exit order checked, internals may interleave |
 | Allocation count | one malloc/free per function call | none |
 | Suitable for | arbitrary waits, long-lived tasks | short fast helpers with strict nesting |
 | Compiler | GCC only (runtime) | theoretically portable, not runtime-verified with clang/Zig |
@@ -181,8 +182,9 @@ fractional time; otherwise fall back to the newest tick start (<1 ms, never back
    compile only, runtime unsupported. `AsyncFast` is not runtime-verified with clang/Zig;
 2. `Async` performs one malloc/free + frame copy per function entry/exit; avoid high-frequency
    nested async calls where the overhead matters;
-3. `AsyncFast` requires strict LIFO; a wait condition that depends on an outer fast task running
-   while an inner fast task is alive will deadlock (inherent to the shared-stack model);
+3. `AsyncFast` requires inner-first exit order; an outer fast task may run/suspend while
+   inner is alive, but must not return before it. Waiting on an event that only an outer
+   fast task can produce may deadlock (inherent to the shared-stack model);
 4. No frame overflow/watermark detection; `Async` frame size is measured from actual entry stack
    usage;
 5. Static task API changed to `Async_TaskCreateStatic(storage, fn)` (no private stack);

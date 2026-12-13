@@ -1,7 +1,7 @@
 # v0.2 RAM 分配 / 水位线测试报告
 
 日期：2026-12-14
-分支：`v0.2`（v0.2.5）
+分支：`v0.2`（v0.2.6）
 目标板：STM32H750VBTX（ST-LINK/V2），AXI SRAM 512 KiB，HSI 64 MHz，RAM 加载。
 工具：`examples/bench/h750_ram/run.ps1`（heap 统计 + 共享栈 painting）。
 
@@ -122,7 +122,8 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 
 ## 4.1 AsyncFast 版本（共享栈、无迁移帧）
 
-`AsyncFast` 任务不分配持久 heap 帧，顺序执行完即退出；worker 的本地数组/depth 递归只占用共享栈。
+`AsyncFast` 任务不分配持久 heap 帧；本测试的 fast worker 不挂起、顺序执行完即退出；
+worker 的本地数组/depth 递归只占用共享栈。
 参数矩阵与 Async 相同：
 
 | 测试 | Async heap current/peak | AsyncFast heap current/peak | Async stack used | AsyncFast stack used |
@@ -180,7 +181,7 @@ FreeRTOS 实测私有栈分配/高水位（words；1 word=4 B）：
 - 表中 FreeRTOS stack alloc/high-water 为 `uxTaskGetStackHighWaterMark` 实测；
 - 结论：任务数增加时，AsyncFast 只增加 TCB，FreeRTOS 每个任务都要增加完整私有栈；
   在本测试范围内 AsyncFast 的峰值 RAM 约为 FreeRTOS 的 1/10（N=4 size64：
-  448 B vs 5400 B），但 AsyncFast 要求严格 LIFO，不能直接替代任意并发任务模型。
+  448 B vs 5400 B），但 AsyncFast 仍要求进入/退出顺序（内部可交错），不能直接替代任意并发任务模型。
 
 ## 4.3 Async 栈帧释放与乱序退出
 
@@ -205,7 +206,7 @@ mov sp, async_kernel.stack_base
 - 两个任务跨挂起保存的局部 guard 均为预期值；
 - `V2-SIM-OK out-of-order exits = 2`、`out-of-order locals = 2`、failures=0。
 
-AsyncFast 才需要严格 LIFO；Async 不需要。注意：跨挂起保存**指向栈上临时变量的指针**
+AsyncFast 需要进入/退出顺序检查；内部挂起/运行/阻塞可交错，Async 不受此约束。注意：跨挂起保存**指向栈上临时变量的指针**
 仍然无效（帧迁移不重定位栈地址），这是使用约束，不是栈帧泄漏。
 
 ## 5. Flash 可运行测试

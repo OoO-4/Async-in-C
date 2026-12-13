@@ -115,8 +115,8 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 - **async**：入口按 `stack_base - sp` 的实际帧大小 `malloc` 精确堆帧并拷贝，SP 回到共享栈
   边界；挂起只保存 FP/PC/SP；退出把帧拷回原栈位置、free 并恢复 FP/SP。
   这样多个挂起任务各自持有精确大小的堆帧，不需要每任务固定栈。
-- **AsyncFast**：不分配/不迁移；入口记录共享栈位置并下移边界，退出恢复；严格要求 **LIFO**。
-  调度器在 `AsyncScheduler_NextRunnable` 中暂缓 `fast != fast_top` 的任务，避免覆盖共享栈。
+- **AsyncFast**：不分配/不迁移；入口记录共享栈位置并下移边界，退出恢复；
+  内部挂起/运行/阻塞可交错；只在 `Async_CoroutineExitFast` 检查进入/退出顺序（`fast_top`），不再暂缓非栈顶 fast。
 - 挂起宏必须直接位于 `Async`/`AsyncFast` 函数体内（或调用链中的另一个 `Async` 函数内）；
   放普通函数里时普通函数帧不会被迁移，挂起后会被其他任务覆盖（基准中四个测量函数已因此
   改为 `Async`）。
@@ -552,3 +552,11 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - 新增 QEMU 乱序退出回归：A 先挂起、B 先退出、A 后退出，局部 guard 正常。
 - RAM 水位线/AsyncFast/FreeRTOS 对比见 `docs/RAM_REPORT.md`。
 - Flash 测试运行后保留测试镜像，不操作选项字节。
+
+
+## 17. v0.2.6 AsyncFast 语义修正（2026-12-14）
+
+- 取消调度器对非栈顶 fast 任务的暂缓过滤；所有任务从当前共享栈边界切换。
+- fast 任务内部允许挂起/执行/阻塞交错；FP 指向自身持久帧，SP 位于当前栈顶边界。
+- 进入/退出顺序仍由 `Async_CoroutineExitFast` 检查；外层提前返回会 panic。
+- QEMU 回归：inner 挂起时 outer 运行 4 次、局部 guard 保持；H750 AXI/DTCM/RAM/Flash 回归 PASS。

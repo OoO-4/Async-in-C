@@ -3,7 +3,8 @@
  * @brief v2.3 协程入口/出口：
  *  - async：按入口实际栈帧大小自动 malloc 精确堆帧，拷贝后把 SP 恢复到共享栈边界；
  *           退出时把堆帧拷回原栈位置、释放，并恢复 FP/SP 供函数正常返回。
- *  - asyncFast：不迁移栈帧，记录共享栈边界；严格要求 LIFO（调度器保证栈顶）。
+ *  - asyncFast：不迁移栈帧，记录共享栈边界；内部挂起/执行/阻塞可交错，
+ *    但退出顺序必须后进先出，只在 cleanup 时检查 fast_top。
  */
 #include "async/async.h"
 #include "async_internal.h"
@@ -141,7 +142,8 @@ __attribute__((naked, used)) void ____Async_CoroutineEnterFast(AsyncCoroutineSco
 void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope)
 {
     if (async_kernel.fast_top != scope) {
-        /* 违反 LIFO：继续运行会覆盖更内层 fast 任务的栈帧，直接报错。 */
+        /* 进入/退出顺序检查：如果仍有更内层 fast 作用域存活，直接报错。
+     * 内部运行/挂起/阻塞是允许的；只要退出顺序正确即可。 */
         Async_Panic(ASYNC_ERR_STATE);
     }
     async_kernel.stack_base = scope->sp + scope->size;

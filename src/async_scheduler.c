@@ -91,28 +91,23 @@ static void AsyncScheduler_ReadyTask(AsyncTcb *tcb)
 static AsyncTcb *AsyncScheduler_NextRunnable(void)
 {
     AsyncTcb *sentinel = &async_kernel.system;
-    for (AsyncTcb *t = sentinel->next; t != sentinel; t = t->next) {
-        /* 非栈顶 asyncFast 任务暂缓运行：共享栈要求严格 LIFO */
-        if (t->fast && t->fast != async_kernel.fast_top) {
-            continue;
-        }
-        return t;
-    }
-    return NULL;
+    AsyncTcb *t = sentinel->next;
+    return (t != sentinel) ? t : NULL;
 }
 
 /* 切换前准备目标任务的 SP：
- * - async 任务运行在共享栈边界，堆帧由 FP 指向；
- * - asyncFast 只有栈顶任务可运行，恢复其保存的 SP；
+ * - 所有任务都从当前共享栈边界开始运行；
+ * - async 的局部帧在 heap，FP 指向 heap；
+ * - asyncFast 的局部帧在共享栈，FP 指向自己的帧；即使它不是栈顶，
+ *   也把 SP 放到当前边界（内层栈帧之上），因此不会覆盖内层帧；
+ * - 退出时由 ____Async_CoroutineExitFast 检查进入/退出顺序。
  * - 系统任务使用自己的 sp 快照。 */
 static void AsyncScheduler_PrepareSwitch(AsyncTcb *next)
 {
     if (!next || next == &async_kernel.system) {
         return;
     }
-    if (!next->fast) {
-        next->sp = async_kernel.stack_base;
-    }
+    next->sp = async_kernel.stack_base;
 }
 
 static AsyncTcb *AsyncScheduler_PickNext(void)
@@ -308,12 +303,8 @@ void AsyncScheduler_YieldCurrent(void)
     self->next = sentinel;
     sentinel->prev = self;
 
-    AsyncTcb *chosen = next;
-    while (chosen != sentinel && chosen->fast && chosen->fast != async_kernel.fast_top) {
-        chosen = chosen->next;
-    }
-    AsyncScheduler_PrepareSwitch(chosen ? chosen : sentinel);
-    AsyncContext_SwitchTo(chosen ? chosen : sentinel);
+    AsyncScheduler_PrepareSwitch(next);
+    AsyncContext_SwitchTo(next);
 }
 
 void AsyncScheduler_BlockCurrent(void)

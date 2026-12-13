@@ -246,7 +246,7 @@ powershell -File tests\compile\matrix.ps1
       `Async_CoroutineEnter` 按 `stack_base - sp` 实际帧大小 malloc + 拷贝，SP 回到共享栈边界；
       `Async_CoroutineExit` 把堆帧拷回原栈位置、free、恢复 FP/SP。
 - [x] `AsyncFast` 宏恢复共享栈非迁移入口/出口；入口记录并下移栈边界，退出恢复。
-- [x] 严格 LIFO：内核 `fast_top` 链 + 调度器暂缓非栈顶 fast 任务；退出校验 `fast_top`。
+- [x] 严格 LIFO：内核 `fast_top` 链 + 调度器暂缓非栈顶 fast 任务；退出校验 `fast_top`（v0.2.6 起取消暂缓，仅退出校验）。
 - [x] 调度器切换 SP 规则：async/新任务使用当前共享栈边界；fast 使用保存的挂起 SP；
       系统任务使用自身快照。上下文切换不再假设每任务私有栈。
 - [x] API：`Async_TaskCreateStatic(AsyncTcbStorage*, fn)`（移除 stack 参数）；删除
@@ -263,7 +263,7 @@ powershell -File tests\compile\matrix.ps1
 
 **注意/限制**
 - `Async` 每次函数入口/退出一次 malloc/free + 帧拷贝；高频嵌套 async 需评估。
-- `AsyncFast` LIFO 是共享栈的固有限制；内层 fast 存活时外层被暂缓。
+- `AsyncFast` 进入/退出顺序是共享栈的固有限制；v0.2.6 起内层存活时外层可运行/挂起，仅禁止提前退出。
 - `Async` 运行路径仅 GCC 验证；Zig/clang 帧迁移不支持（编译矩阵仍通过）。
 
 ## 2026-12-13 21:35–21:50（v0.2 定版）
@@ -335,3 +335,13 @@ powershell -File tests\compile\matrix.ps1
       跨挂起局部 guard 正常；确认栈帧入口立即回收、退出 free(heap)，Async 不需要 LIFO。
 - [x] docs/RAM_REPORT 补充 AsyncFast/FreeRTOS 对比和栈帧释放分析；Flash 不还原、不改选项字节。
 - [x] 回归：host 219、GCC 35/35、Zig 30/30、QEMU 调度/时间戳 PASS，examples 6 固件构建 OK。
+
+
+## 2026-12-14 01:20–01:45（v0.2.6：AsyncFast 仅退出顺序检查）
+
+- [x] 取消 `AsyncScheduler_NextRunnable` 的非栈顶 fast 暂缓过滤；所有任务从 `stack_base` 切换。
+- [x] AsyncFast 允许内部挂起/运行/阻塞交错；仅 `Async_CoroutineExitFast` 检查 `fast_top`。
+- [x] QEMU 嵌套 fast 回归：inner 挂起时 outer 运行 4 次，outer 局部 guard 保持；
+      inner 退出后 outer 才返回；提前退出仍 panic。
+- [x] H750 AXI/DTCM 共享栈、RAM AsyncFast、Async DWT、Flash 回归 PASS。
+- [x] README/TOOLS/RAM_REPORT 更新，新增 docs/VERIFY_v0.2.6.md。
