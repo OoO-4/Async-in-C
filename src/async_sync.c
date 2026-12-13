@@ -65,14 +65,18 @@ void Async_Notify(AsyncSubject *subject)
     for (AsyncObserver *obs = subject->head; obs;) {
         AsyncObserver *next = obs->next; /* 回调可能改变链表，先取后继 */
         AsyncWaitable *waitable = AsyncWaitable_FromObserver(obs);
-        if (waitable && waitable->condition && waitable->condition(waitable->ctx)) {
-            Async_SchedulerWake(waitable);
+        if (waitable && waitable->condition) {
+            /* index = 该观察者在 waitable 中的绑定序号（1 起） */
+            size_t index = (size_t)(obs - waitable->observers) + 1u;
+            if (waitable->condition(index, waitable->user)) {
+                Async_SchedulerWake(waitable);
+            }
         }
         obs = next;
     }
 }
 
-AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn condition, void *ctx,
+AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn condition, size_t user,
                               AsyncSubject *const *subjects, size_t count)
 {
     if (!waitable || !condition || count > ASYNC_WAIT_MAX_SUBJECTS) {
@@ -86,7 +90,7 @@ AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn conditio
     }
     Async_WaitUninstall(waitable);
     waitable->condition = condition;
-    waitable->ctx = ctx;
+    waitable->user = user;
     waitable->task = NULL;
     waitable->timer = NULL;
     waitable->state = ASYNC_WAIT_IDLE;
@@ -117,7 +121,7 @@ static void AsyncWait_Block(AsyncWaitable *waitable, const AsyncTime *deadline)
     AsyncTimer timer;
     for (;;) {
         AsyncIrqState irq = AsyncPort_IrqSave();
-        if (waitable->condition(waitable->ctx)) {
+        if (waitable->condition(0, waitable->user)) {
             AsyncPort_IrqRestore(irq);
             return;
         }

@@ -3,233 +3,176 @@
 [English](README.en.md) | 简体中文
 
 > 用 **C 语言的同步语法**编写嵌入式异步/多任务程序：**栈式协程 + 协作式调度内核**。
-> 面向单核 Cortex-M、资源受限、不想为每个任务预留固定栈的场景。
+> 面向单核 Cortex-M（Thumb），无需为每个任务预留固定栈。
 
-**项目状态：实验原型（v0.1-dev）——不可用于生产环境。**
-核心机制已在 STM32H750 上手跑通，但仍存在未修复缺陷、接口可能变化、缺少自动化测试。
-当前重点是打磨 **`asyncFast`（无堆、无拷贝）主路径** 与可移植性，详见 §3、§8。
+**项目状态：实验原型（v0.2.0-dev，分支 `refactor/v2`）——不可用于生产环境。**
+本版本是一次分层重构：公共接口与内核/移植层分离、零 CMSIS 依赖、Thumb-1/Thumb-2 双内核支持、
+接口全部带功能注释。`main` 分支保留 v1 实现，`legacy/` 目录保留 v1 源码作参考。
 
 | 维度 | 状态 |
 | --- | --- |
-| 协程 / 上下文切换 | ✅ 可用（`asyncFast` 为主路径；`async` 为堆迁移便利路径） |
-| 协作式调度器 | ⚠️ 可用，并发协议待加固 |
-| 等待 / 通知（Subject/Observer） | ⚠️ 可用，中断并发场景待验证 |
-| 软件定时器 | ⚠️ 可用，空链表边界有缺陷 |
-| 系统时钟 | ⚠️ 可用，内存序 / 单调性未验证 |
-| 系统调用接口 | ➖ 已移除（见 §6.4，需要时在 `Async_LoopHook` 中自定义） |
-| 软件原子接口 | ➖ 已移除（`Async_Atomic.h` / `AsyncAtomic.c` 不再提供） |
-| 构建系统 / 测试 / CI | ❌ 缺失（工具链已就绪，见 [docs/TOOLS.md](docs/TOOLS.md)） |
+| 协作式调度 / 上下文切换 | ✅ 可用（切换仅保存/恢复 FP、PC） |
+| `asyncFast` 栈帧协程（无堆、无拷贝） | ✅ 可用（必须 LIFO 结束） |
+| `async` 堆帧迁移协程（可跨普通函数挂起） | ⚠️ 实验性（依赖编译器帧指针寻址局部变量，见 §7） |
+| 等待/通知（Subject + Waitable） | ✅ 可用；条件回调整型参数，可生成 O(1) 跳转表 |
+| 软件定时器（无序表 + 归并排序） | ✅ 可用；host 单测覆盖 |
+| 系统时钟（16.16 定点、1ms tick、16 位硬件计数器） | ✅ 可用 |
+| 移植层（port） | ✅ Cortex-M / host 两套实现，无 CMSIS/HAL 依赖 |
+| Thumb 内核支持 | ✅ M0 / M0+ / M3 / M4 / M7 编译矩阵通过 |
+| 构建系统 / 自动化测试 / CI | ⚠️ 提供脚本（host 单测、编译矩阵、QEMU 骨架），CI 待接入 |
 
 ---
 
-## 1. 它解决什么问题
+## 1. 设计目标
 
-RTOS 用抢占式调度和**每任务固定栈**换实时性，代价是：任务栈按最坏情况静态预留、上下文切换要进中断、任务一多内存就顶不住。
-
+RTOS 用抢占式调度和**每任务固定栈**换实时性，代价是任务栈按最坏情况静态预留、切换要进中断。
 本项目换一条路：
 
-- **协作式调度**：只在显式挂起点（`Yield` / `AsyncWait*`）切换，切换不进中断，天然接近无锁；
-- **没有"每任务固定栈"**：任务栈帧按需分配 / 迁移，不用再算"这个任务要多少栈"；
-- **同步写法**：`AsyncWaitAtFast(Timer, t)` 就像阻塞调用，背后是协程挂起，不用手写状态机；
-- **统一等待**：任意数量任务的超时可以挂在一起，不额外占用硬件定时器。
+- **协作式调度**：只在显式挂起点（`Async_Yield` / `Async_Wait*`）切换，切换不进中断；
+- **没有"每任务固定栈"**：`asyncFast` 直接用共享栈上的帧；`async` 在需要跨普通函数挂起时把栈帧迁移到堆；
+- **同步写法**：`Async_WaitFor(&w, Async_Ms(500))` 就像阻塞调用，背后是协程挂起；
+- **统一等待**：任意数量任务的超时可挂在一起，不额外占用硬件定时器；
+- **可移植**：CPU/编译器相关代码全部收敛到 `port/`，内核不依赖 CMSIS、HAL 或具体 MCU。
 
-## 2. 先澄清一个关键概念：它不是"无栈状态机"
-
-很多"协程库"（protothread 一类）是**无栈状态机**：`yield` 本质是 `switch` 跳转，局部变量跨挂起点全部失效。
-
-本项目是**栈式协程，栈帧可迁移**（类似 Emscripten Asyncify / 栈拷贝协程）：
-
-- 局部变量在挂起点前后**完整有效**；
-- 协程帧可以在运行时从"硬件栈"搬到堆上、再搬回来（`async`），或直接留在任务栈上（`asyncFast`）；
-- 代价不在"切换"，而在**帧迁移的进入/退出**，见下节成本模型。
-
-## 3. 成本模型（关键，别混为一谈）
+## 2. 成本模型
 
 | 操作 | 堆分配 | 栈拷贝 | 说明 |
 | --- | --- | --- | --- |
-| **任务切换**（`YieldFast`） | 无 | 无 | 只保存 / 恢复 FP、PC 两个寄存器，与任务数无关，O(1) |
-| 等待挂起 / 事件唤醒 | 无 | 无 | 链表摘除 / 插入 O(1)；定时等待插入无序表 O(1) |
-| `asyncFast` 进入 / 退出 | 无 | 无 | 仅在任务栈上记录边界，必须 LIFO |
-| `async` 进入 / 退出 | 可能 `malloc` | 拷贝"未迁移栈段" | 为跨普通函数挂起设计，开销与当前栈深度相关 |
-| `Yield()` | 可能 `malloc` | 是 | 等价于一次 `async` 迁移，热路径请用 `YieldFast()` |
+| 任务切换（`Async_Yield`） | 无 | 无 | 只保存/恢复 FP、PC 两个寄存器，O(1)，与任务数无关 |
+| 等待挂起 / 事件唤醒 | 无 | 无 | 链表摘除/插入 O(1)；定时等待插入无序表 O(1) |
+| `asyncFast` 进入/退出 | 无 | 无 | 仅记录栈边界，必须 LIFO 结束 |
+| `async` 进入/退出 | 可能 `malloc` | 拷贝未迁移栈段 | 用于跨普通函数挂起；开销与栈深度相关 |
 | 超时到期处理 | 无 | 无 | 无序表 + 有序表按需归并排序 |
 
-**结论**：面向"长期存在的多任务流"这类嵌入式主场景，**`asyncFast` 才是重点**。
-`async` / `Yield` 是便利路径：只在需要"跨普通函数挂起"时使用，不要把它们的进入 / 退出开销算进切换成本。
+> `asyncFast` 是长期多任务流的主路径；`async` 只用于必须"跨普通函数挂起"的少数场景。
+
+## 3. 目录结构
+
+```
+include/async/   公共接口（async.h 为入口；每个外部接口都有功能注释）
+src/             内核实现：scheduler / context / coroutine / sync / timer / time
+port/cortex-m/   Cortex-M 移植层（PRIMASK、DMB/ISB、WFI、SP/FP、DWT；Thumb-1/2 通用）
+port/host/       主机仿真移植层（host 单测用）
+tests/host/      host 单元测试（26 个检查点）
+tests/compile/   Thumb 编译矩阵脚本（5 内核 × 全部源文件）
+tests/qemu/      QEMU mps2-an385 裸机测试骨架（启动/链接/semihosting）
+tools/           便携工具链安装、真机调试脚本
+examples/        STM32H750 示例（当前仍为 v1 接口，见 §7）
+legacy/          v1 实现（参考用，后续移除）
+```
 
 ## 4. 快速开始
 
 ### 4.1 环境要求
 
-- 编译器：**GCC（arm-none-eabi）**，需要 `typeof`、语句表达式、`__VA_OPT__`（C2x）、`__attribute__((cleanup))`、嵌套函数等扩展；
-  当前不支持 clang / IAR / Keil / armclang（示例中的嵌套函数是硬性阻塞，见 §8）。
-- 编译选项：**必须 `-fno-omit-frame-pointer`**（库头文件里也有 `#pragma GCC optimize` 兜底，但请显式加）。
-- 目标：单核 **Cortex-M**（`__thumb__`）。Cortex-M3 / M4F / M7 已通过 Zig/clang 交叉编译验证；
-  **Cortex-M0 适配中**（切换路径已改用 Thumb-1 可编码的写法，内核仍有少量 Thumb-2 指令待处理）。
-- 需要提供：硬件定时器、`malloc/free`（仅 `async` 路径需要）。
+- 生产/真机：**arm-none-eabi-gcc**，必须 `-fno-omit-frame-pointer`；
+- 编译检查：Zig/clang（`tests/compile/matrix.ps1` 使用），freestanding 无 libc 时需要 `tests/qemu/shim/stdlib.h` 之类的 shim；
+- 目标：Cortex-M（Thumb）。Cortex-M0/M0+/M3/M4/M7 已通过编译矩阵；运行级验证需满足 §7 的编译器条件。
 
-### 4.2 获取测试工具链（Windows，可选但推荐）
+工具安装与网络限制见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-```powershell
-# 便携安装到 .tools/（不需要管理员权限）：QEMU / CMake / Ninja / Zig（arm-none-eabi-gcc 视网络）
-node tools/install-tools.mjs
-. .\.tools\env.ps1
-```
-
-详细清单、QEMU 板型选择和冒烟验证见 [docs/TOOLS.md](docs/TOOLS.md)。
-
-### 4.3 最小接线
+### 4.2 最小接线
 
 ```c
-#include "Async.h"
+#include "async/async.h"
 
-// 1) 板级定时器配置：内核只要求“回调一个函数 + 一个可读的 16 位计数器”
-void TimerConfig(size_t Reload, void (*OS_Irq)(void))
+// 1) 板级定时器：内核只要求“配置回调 + 一个 16 位硬件计数器”
+static void timer_config(size_t reload, void (*irq)(void))
 {
-    htim7.Instance->ARR = Reload;
-    OS_Timer_Irq = OS_Irq;
-    HAL_TIM_Base_Start_IT(&htim7);
+    TIM7->ARR = (uint32_t)reload;
+    g_tick_irq = irq;
+    /* 启动 1ms tick 中断，并在中断里调用 g_tick_irq() */
 }
 
-// 2) 非核心的板级行为通过调度循环钩子接入（看门狗、采样、空闲统计……）
-void Async_LoopHook(void)
+// 2) 条件回调整型参数：index=0 初始检查，1..N 表示第几个事件源触发
+static bool btn_cond(size_t index, size_t user)
 {
-    HAL_WWDG_Refresh(&hwwdg1);
+    (void)index;
+    return *(bool *)(uintptr_t)user;    // user 可存指针
 }
 
-// 3) 任务：优先用 asyncFast（无堆、无拷贝）
-asyncFast(void, blink_task, (void)) {
-    AsyncWaitable_NewVal(Timer, 0);
-    SetWaitObj(Timer, ReturnTrue, );
-    TimeStamp next = GetTimeStamp();
+static AsyncSubject btn_event;
+static AsyncWaitable btn_wait;
+static bool btn_pressed;
+
+asyncFast(void, app, (void)) {
+    static AsyncSubject *const subjects[1] = {&btn_event};
+    AsyncSubject_Init(&btn_event, &btn_pressed);
+    Async_WaitInstall(&btn_wait, btn_cond, (size_t)(uintptr_t)&btn_pressed, subjects, 1);
     while (true) {
-        next += 500 << 16;                  // 500 ms（16.16 定点，见 §6.3）
-        AsyncWaitAtFast(Timer, next);
-        HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
+        Async_Wait(&btn_wait);          // 挂起直到条件成立
+        LED_Toggle();
     }
 }
 async_end
 
-void Entry(void) {
-    Async_RunTaskFast(blink_task);
-}
+static void entry(void) { (void)Async_TaskCreate(app); }
 
 int main(void) {
-    HAL_Init();
-    // 4) 系统时钟：TimerFreq_kHz = 计数器时钟（kHz），tick 固定 1 ms；范围 1~65536
-    Async_SetOSTimer(60000, (uint16_t*)&(htim7.Instance->CNT), TimerConfig, NULL);
-    Async_Run(Entry);   // 正常情况不返回
+    /* 时钟 / GPIO / 定时器初始化 */
+    Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL);
+    Async_Start(entry);                 // 正常情况不返回
 }
 ```
 
-完整可运行示例见 [examples/STM32H750VBTX](examples/STM32H750VBTX)（CubeIDE 工程：按键状态机 + 事件消费者）。
+想只等一段时间时用 `Async_WaitFor(&waitable, Async_Ms(500))`（可把条件设为恒 `false`）。
 
-### 4.4 使用约束（务必阅读）
+说明：
+- `AsyncSubject_Init(&subject, user)` 可携带用户数据指针；
+- 等待对象直接声明变量即可，无需宏；
+- 任务函数用 `async` / `asyncFast` 宏定义，结尾 `async_end`；`Async_TaskCreate` 从堆创建 TCB，`Async_TaskCreateStatic(&storage, fn)` 使用调用者提供的静态存储（无堆环境）。
 
-- `async` / `asyncFast` 定义的函数体里，第一个 `{` 由宏提供，结尾用 `async_end`；IDE 缩进可能乱，属正常现象。
-- **普通函数不得把局部变量指针传过协程挂起点**（普通函数栈帧不保证存活）。
-- **`always_inline` 失败会导致运行行为错误**：请把内联失败告警当错误处理（`-Winline` / `-Werror=attributes`）。
-- `asyncFast` 必须严格 LIFO 退出；`async` 路径的 `malloc` 目前不检查失败（已知缺陷）。
-- 协程内定义嵌套函数时，必须调用 `asyncNestedFunction(函数名)` 修正跳板；该机制依赖 GCC 嵌套函数与可写代码段，脆弱。
-- 中断上下文只能调用 ISR-safe 部分（目前只有 `SubjectNotify`）；任务创建 / 等待接口不可在中断里调用。
-- 中断里调 `SubjectNotify` 会同步执行用户 `Condition` 回调（在中断上下文），回调必须极短。
+## 5. 接口清单
 
-## 5. 当前接口清单（以头文件为准）
-
-外部可见接口在 [Inc/Async_Staticinline.h](Inc/Async_Staticinline.h)（宏 / 内联）与 [Inc/Async_Function.h](Inc/Async_Function.h)（函数）：
+公共接口都在 `include/async/` 下，头文件注释是权威说明。
 
 | 分组 | 接口 |
 | --- | --- |
-| 启动 / 调度 | `Async_Run`、`Async_RunTask`、`Async_RunTaskFast`、`Async_SetOSTimer`、`Async_LoopHook` |
-| 协程定义 | `async`、`asyncFast`、`async_end`、`asyncNestedFunction` |
-| 切换 | `Yield`、`YieldFast` |
-| 等待 | `AsyncWaitable_NewVal`、`SetWaitObj`、`AsyncWaitFast`、`AsyncWaitAtFast`、`AsyncWaitForFast` |
-| 通知 | `Subject(_Ty)`、`SubjectNotify` |
-| 时间 | `GetTimeStamp`、`GetTimeStampBase`、`DecodeTimeStampBase` |
-| 内部（头文件可见，勿直接调用） | `__ResetWaitObj`、`__SetWaitObj`、`__RunTask`、`__TestAndReady` |
+| 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic` |
+| 协程 | `async` / `asyncFast` / `async_end`、`Async_Yield`、`Async_YieldMigrate` |
+| 等待/通知 | `AsyncSubject_Init`、`Async_Notify`、`Async_WaitInstall`、`Async_Wait`、`Async_WaitAt`、`Async_WaitFor`、`Async_WaitUninstall` |
+| 时间 | `Async_SetTimebase`、`Async_Now`、`Async_NowBase`、`Async_Decode`、`Async_Ms`、`Async_Us` |
+| 移植层 | `AsyncPort_*`（`port/cortex-m` 提供 Cortex-M 实现；换 MCU 只改这一层） |
 
-## 6. 关键设计说明
+## 6. 已验证内容
 
-### 6.1 上下文切换
+| 验证 | 命令 | 结果 |
+| --- | --- | --- |
+| host 单元测试 | `tests\run-tests.ps1` | 26 checks, 0 failed（定时器排序/删除/边界到期、时间戳解码、最近 deadline） |
+| Thumb 编译矩阵 | `powershell -File tests\compile\matrix.ps1` | 30/30：Cortex-M0/M0+/M3/M4/M7 × 6 源文件，`-Os -fno-omit-frame-pointer -Wall -Wextra` |
+| QEMU 裸机骨架 | `.\tests\qemu\an385\run.ps1` | PASS：mps2-an385 构建/运行/semihosting 输出 `QEMU-HARNESS-OK`、退出码 0 |
+| 真机调试链路 | `.\tools\debug-h750.ps1` | ST-LINK/V2 + STM32H750：复位 halt、硬件断点、step、寄存器/内存读写、detach 后运行均通过（详见 [docs/TOOLS.md](docs/TOOLS.md) §8） |
 
-切换只有两步：保存当前任务 FP 到 TCB、从下一任务 TCB 恢复 FP 并从其 PC 跳转（[Src/AsyncScheduler.c](Src/AsyncScheduler.c) 的 `__RunTask`）。
-寄存器通过 `InvalidateRegisters()` 的 clobber 列表强制编译器在挂起点落栈，因此不需要逐寄存器保存。
+## 7. 已知限制（重要）
 
-为兼容 Thumb-1（Cortex-M0），跳转不使用 `ldr pc, [Rn, #imm]`，而是 `ldr r0, [r0, #imm]` + `mov pc, r0`（Thumb-1 不支持前者的 PC 目标形式）。
+1. **运行级仿真受编译器寻址方式限制**：挂起/帧迁移路径要求协程局部变量按帧指针寻址。
+   本机 clang/Zig 在 `-Os/-O0` 下对部分函数使用 SP 相对寻址，帧迁移后局部变量失效（QEMU 上实测可见）。
+   因此：v2 的运行行为需要 arm-none-eabi-gcc 构建验证（与 CubeIDE 真机一致），或改为
+   "每协程独立栈 + 切换保存/恢复 SP" 的设计（v2.1 方向）。
+2. `async`（堆帧迁移）仍为实验性；`asyncFast` 要求严格 LIFO 结束。
+3. `examples/STM32H750VBTX` 仍是 v1 接口，尚未迁移到 v2。
+4. Cortex-M0/M0+ 仅通过编译矩阵，尚无运行级验证。
+5. 尚无优先级、tickless 低功耗、信号量/事件组等原语；`malloc` 失败统一走 panic。
+6. 无 CI、无静态分析接入；`legacy/` 待清理。
 
-### 6.2 等待与通知
+## 8. 开发与测试
 
-- `Subject` = 观察者链表；任务在 `SetWaitObj` 时挂到若干 Subject 上；
-- 通知方（任务或中断）调 `SubjectNotify`，内核对每个观察者执行用户 `Condition`，为真则把任务放回就绪队列；
-- 定时等待进入"无序表"，到期时与"有序表"归并排序后统一唤醒；
-- 观察者条目用指针低字节与 `Claimed` / `Contested` 标志共用字段。为此 **`__ResumeContext_Typedef` 强制 `aligned(4)`**：
-  正常 TCB 指针最低字节不可能是 `0xFF`（-1），因此无需硬件原子指令即可用 `-1` 表示"已抢占"，把指针与标志区分开。
+```powershell
+# 工具链（便携安装，见 docs/TOOLS.md）
+node tools/install-tools.mjs
+. .\.tools\env.ps1
 
-### 6.3 系统时钟
+# v2 测试
+tests\run-tests.ps1
+powershell -File tests\compile\matrix.ps1
+.\tests\qemu\an385\run.ps1
 
-- `TimeStamp` 是 **16.16 定点**的毫秒数（1 LSB = 1/65536 ms ≈ 15.26 ns），64 位；
-- 软件维护 64 位 `CurrentTime + NextTick`，硬件 16 位计数器补充 tick 内分辨率；
-- `GetTimeStampBase` + `DecodeTimeStampBase` 提供"读两次防撕裂、延后解析"的接口；
-- 已知：内存序只用编译器屏障，单调性与最坏误差未验证。
-
-### 6.4 非核心功能扩展点：`Async_LoopHook`
-
-内核不再内置任何"系统调用 / 延迟调用队列"（原 `SVC`、`SystemCalls`、`SyscallQueue` 已删除）。
-需要类似能力（例如在中断里登记动作、回调度上下文执行，或板级周期任务）时，在应用侧实现：
-
-```c
-void Async_LoopHook(void)
-{
-    // 每次调度器轮询时在“系统任务”上下文调用（非中断上下文）
-    HAL_WWDG_Refresh(&hwwdg1);
-    MyDeferredCall_Drain();   // 自定义：处理中断登记的延迟动作
-}
+# 真机调试（ST-LINK + STM32H750）
+.\tools\debug-h750.ps1
 ```
 
-约束：必须极短、不可阻塞 / 挂起、不可调用任务接口。默认实现为空（弱符号）。
+分支约定：`refactor/v2` 为 v2 开发分支（tag `v0.2.0-dev`）；`main` 为 v1 稳定线。
 
-## 7. 已实现 / 未实现
-
-**已实现**
-- 协作式调度 + 就绪队列 + 空闲等待（`__WFI`，进入条件有缺陷）
-- `asyncFast` 栈上协程（无堆、无拷贝）
-- `async` 帧迁移协程（堆、进入 / 退出拷贝）
-- Subject/Observer 通知 + 定时等待 + 超时归并排序
-- 16.16 定点系统时钟与硬件计数器解码
-- 调度循环钩子 `Async_LoopHook`（看门狗、延迟调用等板级行为的接入点）
-
-**未实现 / 待补齐**
-- 非 Fast 版安全接口（`AsyncWait` 等）
-- `Async_RunTask` 失败返回值、`malloc` 失败处理
-- 优先级、tickless 低功耗、无堆静态池模式、事件组 / 信号量等原语
-- 构建系统、单元测试、CI、host 仿真、基准数据
-
-## 8. 已知问题（摘要）
-
-1. `TimeoutInMS()` 对可能为空的定时器链表直接解引用；H7 上读到 ITCM 的 0 掩盖了问题，副作用是空闲时无法进入 `__WFI`。
-2. 就绪队列跨中断的生产 / 消费使用无界自旋与窗口期协议，中断压力下有链表损坏风险。
-3. 等待对象的 `Claimed/Contested` 协议缺少原子状态机与形式说明（依赖 §6.2 的对齐约定）。
-4. `malloc` 返回值未检查。
-5. 时间戳 / 队列的跨上下文同步只用了编译器屏障。
-6. 示例工程内是库的**拷贝**（当前已与根目录同步；建议后续改为同源引用）。
-7. **Cortex-M0 适配中**：切换路径已改 Thumb-1 兼容写法，仍有少量 Thumb-2 专用指令 / 字面量池边界问题待处理。
-
-## 9. 目录结构
-
-```
-Inc/                 库对外头文件（Async.h 为总入口）
-Src/                 内核实现（AsyncScheduler.c）
-examples/
-  STM32H750VBTX/     CubeIDE 示例（含一份库拷贝，见 §8.6）
-docs/
-  TOOLS.md           测试工具链清单与用法
-tools/
-  install-tools.mjs  便携安装测试工具链到 .tools/
-```
-
-## 10. 参与与许可
-
-当前阶段最需要的是：**把机制变成可验证的机制**（host 仿真 + QEMU + 单元测试）与**修正并发 / 实时性上的隐含假设**，而不是继续加新特性。
-问题与建议请开 issue / PR；测试工具链见 [docs/TOOLS.md](docs/TOOLS.md)。
+## 9. 许可
 
 Apache License 2.0，见 [LICENSE](LICENSE)。

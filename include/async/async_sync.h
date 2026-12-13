@@ -31,8 +31,8 @@ typedef struct AsyncSubject {
 
 /** 等待对象：用户直接声明变量即可（无需宏）。 */
 typedef struct AsyncWaitable {
-    AsyncConditionFn condition; /**< 条件回调：参数为用户上下文 ctx */
-    void *ctx;                  /**< 传给 condition 的用户上下文 */
+    AsyncConditionFn condition; /**< 条件回调：参数为（事件序号, 用户上下文） */
+    size_t user;                /**< 传给 condition 的用户上下文（整型，可存指针） */
     AsyncTcb *volatile task;    /**< 内部：挂起中的任务 */
     struct AsyncTimer *timer;   /**< 内部：当前超时节点（无则 NULL） */
     volatile uint8_t state;     /**< 内部：等待状态机 */
@@ -52,13 +52,15 @@ void Async_Notify(AsyncSubject *subject);
 /**
  * @brief 绑定等待对象：条件回调 + 用户上下文 + 若干事件源。
  * @param waitable 等待对象（任务内静态/局部变量均可）
- * @param condition 条件回调，返回 true 表示可唤醒；不可为 NULL
- * @param ctx 传给条件回调的用户上下文
+ * @param condition 条件回调：bool (*)(size_t index, size_t user)。
+ *                  index=0 为挂起前初始检查，1..count 为对应 Subject 触发；
+ *                  多条件等待对 index 用 switch-case 可生成 O(1) 跳转表。
+ * @param user 传给条件回调的用户上下文（整型；可放指针）
  * @param subjects 事件源数组（可为 NULL 表示只等超时）
  * @param count 事件源个数（0 ~ ASYNC_WAIT_MAX_SUBJECTS）
  * @retval ASYNC_OK / ASYNC_ERR_PARAM / ASYNC_ERR_CONTEXT
  */
-AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn condition, void *ctx,
+AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn condition, size_t user,
                               AsyncSubject *const *subjects, size_t count);
 
 /** @brief 解绑等待对象（任务上下文；未挂起时调用）。 */

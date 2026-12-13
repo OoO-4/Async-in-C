@@ -1,4 +1,4 @@
-# QEMU 裸机测试骨架（MPS2-AN385 / Cortex-M3）
+﻿# QEMU 裸机测试骨架（MPS2-AN385 / Cortex-M3）
 
 本目录提供一个**最小可运行**的 Cortex-M3 裸机固件与自动化脚本，用于：
 
@@ -155,3 +155,11 @@ qemu-system-arm -M mps2-an385 -nographic -monitor none -semihosting -kernel firm
 ## 后续使用
 
 在 `main.c` 中替换/追加协程库测试代码即可复用本骨架；`run.ps1` 的「输出断言 + 退出码」模式可直接用于 CI。新增测试若需要更多 RAM/中断，可扩展 `link.ld` 区域与 `startup.c` 向量表（当前 `Default_Handler` 为死循环，可在其中加入 `sh_puts` 便于定位异常）。
+
+## 9. 验证状态的补充（2026-12-13 第二轮）
+
+- 条件回调已改为整型参数 ool (*)(size_t index, size_t user)：index 用于 switch-case 生成 O(1) 跳转表，user 存用户上下文。
+- 静态 TCB 接口：Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)（AsyncTcbStorage 为公开 8 字存储）。
+- 运行级仿真的编译器前提：挂起/帧迁移要求协程局部变量按帧指针寻址；clang/Zig 的 SP 相对寻址会导致迁移后局部变量失效。
+  当前以 host 单测 + 编译矩阵 + QEMU 板级骨架 + 真机 GDB 链路为验证组合，库运行级 QEMU 测试待 gcc 或独立栈方案。
+- 真机调试链路实测记录见 [docs/TOOLS.md](../../docs/TOOLS.md) §8（ST-LINK/V2 + STM32H750）。

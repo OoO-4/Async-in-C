@@ -9,12 +9,19 @@
  *   static AsyncSubject btn;
  *   static AsyncWaitable btn_wait;
  *
- *   static bool btn_pressed(void *ctx) { return *(bool *)ctx; }
+ *   // 条件回调参数为整型：index=0 初始检查，1..N 表示第几个 Subject 触发。
+ *   // 多条件等待时对 index 使用 switch-case，编译器可生成 O(1) 查表跳转。
+ *   static bool btn_pressed(size_t index, size_t user)
+ *   {
+ *       (void)index;
+ *       return *(bool *)(uintptr_t)user;
+ *   }
  *
  *   asyncFast(void, app, (void)) {
  *       bool pressed = false;
  *       AsyncSubject_Init(&btn, &pressed);
- *       Async_WaitInstall(&btn_wait, btn_pressed, &pressed, (AsyncSubject *const[]){&btn}, 1);
+ *       static AsyncSubject *const subjects[1] = {&btn};
+ *       Async_WaitInstall(&btn_wait, btn_pressed, (size_t)(uintptr_t)&pressed, subjects, 1);
  *       while (true) {
  *           Async_Wait(&btn_wait);
  *           LED_Toggle();

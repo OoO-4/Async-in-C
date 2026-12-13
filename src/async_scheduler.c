@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_scheduler.c
  * @brief 协作式调度器：运行队列、就绪队列、睡眠决策、任务生命周期。
  */
@@ -6,12 +6,15 @@
 #include "async_internal.h"
 #include "async_timer.h"
 
+
 #if ASYNC_ENABLE_HEAP
 #include <stdlib.h>
 #endif
 
 AsyncKernel async_kernel;
 static AsyncTimerQueue async_timers;
+
+_Static_assert(sizeof(AsyncTcb) <= sizeof(AsyncTcbStorage), "AsyncTcbStorage is too small");
 
 /* ---------------- 弱符号钩子 ---------------- */
 
@@ -127,27 +130,21 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
 #endif
 }
 
-AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn)
-{
-    /* 调用者在协程帧内提供 TCB 存储：这里直接复用其栈上地址。 */
-    (void)fn;
-    return ASYNC_ERR_STATE; /* v2.0：栈上 TCB 需要调用者提供存储，见 Async_TaskCreateStatic */
-}
-
-/* 栈上 TCB 版本：调用者提供存储，生命周期必须覆盖任务存续期（LIFO）。 */
-AsyncStatus Async_TaskCreateStatic(AsyncTcb *storage, AsyncTaskFn fn)
+/* 静态存储版：storage 必须覆盖任务全生命周期（无堆环境）。 */
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
 {
     if (!storage || !fn) {
         return ASYNC_ERR_PARAM;
     }
-    storage->next = storage->prev = storage;
-    storage->fn = fn;
-    storage->heap = 0;
-    storage->frame = 0;
-    storage->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
-    storage->stack_base = 0;
-    storage->frame_size = 0;
-    return AsyncTaskAdmit(storage);
+    AsyncTcb *tcb = (AsyncTcb *)storage;
+    tcb->next = tcb->prev = tcb;
+    tcb->fn = fn;
+    tcb->heap = 0;
+    tcb->frame = 0;
+    tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
+    tcb->stack_base = 0;
+    tcb->frame_size = 0;
+    return AsyncTaskAdmit(tcb);
 }
 
 void AsyncScheduler_TaskExit(void)
@@ -248,6 +245,8 @@ void Async_Start(AsyncTaskFn entry)
 void AsyncScheduler_RunLoop(void)
 {
     AsyncTcb *sentinel = &async_kernel.system;
+    /* 栈帧迁移基准：堆帧协程迁移到该基准之上的活动栈段 */
+    async_kernel.stack_base = AsyncPort_ReadSP();
     sentinel->frame = AsyncPort_ReadFP();
     sentinel->pc = (void *)((uintptr_t)&&begin | 1u);
     goto *(void *)((uintptr_t)&&begin | 1u);

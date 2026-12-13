@@ -108,3 +108,31 @@ powershell -File tests\compile\matrix.ps1
 - 上下文切换/帧迁移只做了编译验证，尚无运行级测试；旧实现的栈共享不变量在 v2 中沿用，需 QEMU 测试确认
 - Cortex-M0 仅验证到编译与 Thumb-1 编码；运行期需在 QEMU `microbit`/`mps2-an385` 或真机验证
 - 示例仍使用旧接口（在 `legacy/` 与 `examples/`），尚未迁移
+## 2026-12-13 15:07–16:10（第二轮：接口调整 + 文档全量更新 + 真机接入）
+
+**已完成**
+- [x] **条件回调改回整型参数**：`bool (*)(size_t index, size_t user)`
+      - `index`=0 为挂起前初始检查，1..N 为对应 Subject 触发；多条件等待对 `index` 用 switch-case 可生成 O(1) 跳转表
+      - 用户上下文改为整型 `size_t user`（可存指针）；`Async_Notify` 按观察者在 waitable 中的序号传 index
+- [x] **静态 TCB 接口修正**：公开 `AsyncTcbStorage`（8 字）替代不可用的不完整类型参数；
+      `Async_TaskCreateStatic(AsyncTcbStorage*, fn)`，内部 `_Static_assert` 校验 TCB 容量；移除无实现的 `Async_TaskCreateFast`
+- [x] 尝试 v2 库级 QEMU 运行测试（临时 tests/qemu/an385_lib）：构建成功，但发现 **clang -Os/-O0 对协程局部变量使用 SP 相对寻址**，
+      帧迁移后局部变量失效，QEMU 中进入 HardFault。结论：需 arm-none-eabi-gcc 或“每协程独立栈 + 切换保存/恢复 SP”设计；
+      实验目录已移除，限制写入 README §7 / TOOLS §4
+- [x] 清理临时调试代码（ASYNC_TRACE / Async_DebugTrace 等），恢复干净接口
+- [x] **文档全量更新**：[README.md](../README.md)、[README.en.md](../README.en.md) 按 v2 重写；
+      docs/TOOLS.md 更新 v2 测试入口与“仿真→实物”验证流程，并保留真机调试 §8；tests/qemu/README 补验证边界说明
+- [x] 真机调试链路（用户实测）：ST-LINK/V2 + STM32H750 完成复位 halt、断点、step、寄存器/内存读写、detach 后运行；
+      踩坑写入 docs/TOOLS.md §8，脚本 tools/debug-h750.ps1 纳入仓库
+
+**最终测试结果**
+- host 单测：26 checks, 0 failed
+- Thumb 编译矩阵：30/30（M0/M0+/M3/M4/M7 × 6 源文件）
+- QEMU 裸机骨架：PASS（QEMU-HARNESS-OK，退出码 0）
+- 真机：ST-LINK + STM32H750 调试链路 PASS（库运行行为待 gcc 构建验证）
+
+**待完成**
+- [ ] 用 arm-none-eabi-gcc 构建 v2 并在 STM32H750 上验证运行（或实现 v2.1 独立栈方案）
+- [ ] 示例工程迁移到 v2 接口
+- [ ] CI 接入（host 单测 + 编译矩阵 + size 报告）
+- [ ] `legacy/` 清理、v2 合入 `main`

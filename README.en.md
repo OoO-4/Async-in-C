@@ -2,271 +2,183 @@
 
 English | [简体中文](README.md)
 
-> Write embedded async / multi-task programs using **plain C synchronous syntax**:
-> a **stackful coroutine + cooperative scheduler kernel** for single-core Cortex-M targets,
-> where reserving a fixed stack per task is too expensive.
+> Write embedded async / multi-task programs using **plain C synchronous syntax**: a
+> **stackful coroutine + cooperative scheduler kernel** for single-core Cortex-M (Thumb),
+> with no fixed per-task stack requirement.
 
-**Project status: experimental prototype (v0.1-dev) — NOT production ready.**
-The core mechanism runs on STM32H750, but defects remain, APIs may change, and there is no automated
-test suite yet. Current focus: hardening the **`asyncFast` (no heap, no copy) main path** and portability.
-See §3 and §8.
+**Project status: experimental prototype (v0.2.0-dev, branch `refactor/v2`) — NOT production ready.**
+This version is a layered rewrite: public API separated from kernel and port layer, zero CMSIS
+dependency, Thumb-1 / Thumb-2 support, and functional comments on every external interface.
+The `main` branch keeps the v1 implementation; `legacy/` keeps the v1 sources for reference.
 
 | Area | Status |
 | --- | --- |
-| Coroutine / context switch | ✅ usable (`asyncFast` is the main path; `async` is the heap-migration convenience path) |
-| Cooperative scheduler | ⚠️ usable; concurrency protocol needs hardening |
-| Wait / notify (Subject/Observer) | ⚠️ usable; interrupt-concurrency paths unverified |
-| Software timers | ⚠️ usable; empty-list edge case is buggy |
-| System clock | ⚠️ usable; memory ordering / monotonicity unverified |
-| System-call interface | ➖ removed (see §6.4; implement your own in `Async_LoopHook` if needed) |
-| Software atomics | ➖ removed (`Async_Atomic.h` / `AsyncAtomic.c` are no longer provided) |
-| Build system / tests / CI | ❌ missing (toolchain ready, see [docs/TOOLS.md](docs/TOOLS.md)) |
+| Cooperative scheduler / context switch | ✅ usable (switch saves/restores FP and PC only) |
+| `asyncFast` stack-frame coroutine (no heap, no copy) | ✅ usable (strict LIFO exit) |
+| `async` heap-frame migration coroutine (suspend across plain functions) | ⚠️ experimental (depends on compiler frame-pointer addressing, see §7) |
+| Wait / notify (Subject + Waitable) | ✅ usable; integer condition callback enables O(1) jump tables |
+| Software timers (unordered list + merge sort) | ✅ usable; covered by host tests |
+| System clock (16.16 fixed point, 1 ms tick, 16-bit hardware counter) | ✅ usable |
+| Port layer | ✅ Cortex-M and host implementations; no CMSIS/HAL dependency |
+| Thumb core support | ✅ M0 / M0+ / M3 / M4 / M7 compile matrix passes |
+| Build system / automated tests / CI | ⚠️ scripts provided (host tests, compile matrix, QEMU harness); CI pending |
 
 ---
 
-## 1. What problem does it solve?
+## 1. Design goals
 
-An RTOS trades real-time behaviour for preemption and a **fixed stack per task**: each task stack is
-reserved for the worst case, every context switch goes through an exception, and memory blows up as the
-task count grows.
+An RTOS trades real-time behaviour for preemption and a **fixed stack per task**. This project takes a
+different path:
 
-This project takes a different path:
+- **Cooperative scheduling**: switch only at explicit suspension points (`Async_Yield` / `Async_Wait*`),
+  never from an interrupt;
+- **No fixed per-task stack**: `asyncFast` uses frames on the shared stack; `async` migrates the active
+  stack segment to the heap when suspension across ordinary functions is needed;
+- **Synchronous style**: `Async_WaitFor(&w, Async_Ms(500))` reads like a blocking call but suspends a
+  coroutine underneath;
+- **Unified waiting**: any number of task timeouts share the software timer without extra hardware timers;
+- **Portable**: all CPU/compiler-specific code lives in `port/`; the kernel depends on neither CMSIS,
+  HAL nor a specific MCU.
 
-- **Cooperative scheduling**: switch only at explicit suspension points (`Yield` / `AsyncWait*`), never
-  from an interrupt, which keeps switching close to lock-free;
-- **No fixed per-task stack**: task frames are allocated / migrated on demand, so you no longer size
-  stacks by hand;
-- **Synchronous style**: `AsyncWaitAtFast(Timer, t)` reads like a blocking call but suspends the
-  coroutine underneath, so you do not hand-write a state machine;
-- **Unified waiting**: any number of task timeouts can be queued together without extra hardware timers.
-
-## 2. A key clarification: this is *not* a stackless state machine
-
-Many "coroutine" libraries (protothread-style) are **stackless state machines**: `yield` is just a
-`switch` jump, and local variables do not survive across suspension points.
-
-This project implements **stackful coroutines with movable frames** (similar to Emscripten Asyncify or
-stack-copying coroutines):
-
-- local variables **remain valid** across suspension points;
-- a coroutine frame can be moved from the hardware stack to the heap and back at run time (`async`),
-  or simply stay on the task stack (`asyncFast`);
-- the cost is not in "switching": it is in **frame migration on entry / exit**, see the next section.
-
-## 3. Cost model (important: do not conflate these)
+## 2. Cost model
 
 | Operation | Heap | Stack copy | Notes |
 | --- | --- | --- | --- |
-| **Task switch** (`YieldFast`) | none | none | saves / restores only FP and PC; O(1), independent of task count |
-| Wait suspend / event wakeup | none | none | list unlink / insert O(1); timed waits insert into the unordered list O(1) |
-| `asyncFast` entry / exit | none | none | only records a boundary on the task stack; LIFO required |
-| `async` entry / exit | maybe `malloc` | copies "not-yet-migrated stack" | designed for suspending across ordinary functions; cost scales with stack depth |
-| `Yield()` | maybe `malloc` | yes | equivalent to one `async` migration; use `YieldFast()` on hot paths |
+| Task switch (`Async_Yield`) | none | none | saves/restores FP and PC only; O(1), independent of task count |
+| Wait suspend / event wakeup | none | none | list unlink/insert O(1); timed wait inserts into the unordered list O(1) |
+| `asyncFast` entry/exit | none | none | only records a stack boundary; LIFO exit required |
+| `async` entry/exit | maybe `malloc` | copies the not-yet-migrated stack segment | for suspending across ordinary functions; cost scales with stack depth |
 | Timeout expiry | none | none | unordered + ordered lists, merged on demand |
 
-**Bottom line**: for the dominant embedded use case — many long-lived task flows — **`asyncFast` is the
-important path**. `async` / `Yield` are convenience paths for "suspend across ordinary functions"; do not
-count their entry / exit cost as switching cost.
+> `asyncFast` is the main path for long-lived task flows; `async` is only for the rare cases that must
+> suspend across ordinary function calls.
+
+## 3. Repository layout
+
+```
+include/async/   public API (entry: async.h; every external interface is documented)
+src/             kernel: scheduler / context / coroutine / sync / timer / time
+port/cortex-m/   Cortex-M port (PRIMASK, DMB/ISB, WFI, SP/FP, DWT; Thumb-1/2 compatible)
+port/host/       host simulation port (for unit tests)
+tests/host/      host unit tests (26 checks)
+tests/compile/   Thumb compile matrix script (5 cores × all sources)
+tests/qemu/      QEMU mps2-an385 bare-metal harness (startup/linker/semihosting)
+tools/           portable toolchain installer and hardware debug script
+examples/        STM32H750 example (still v1 API, see §7)
+legacy/          v1 implementation (reference only, to be removed later)
+```
 
 ## 4. Quick start
 
 ### 4.1 Requirements
 
-- Compiler: **GCC (arm-none-eabi)** with `typeof`, statement expressions, `__VA_OPT__` (C2x),
-  `__attribute__((cleanup))`, and nested functions. clang / IAR / Keil / armclang are not supported yet
-  (nested functions in the example are the hard blocker, see §8).
-- Compile flag: **`-fno-omit-frame-pointer` is mandatory** (the header also forces it via
-  `#pragma GCC optimize`, but add it explicitly).
-- Target: single-core **Cortex-M** (`__thumb__`). Cortex-M3 / M4F / M7 are verified with Zig/clang
-  cross-compilation; **Cortex-M0 support is in progress** (the switch path now uses Thumb-1 encodable
-  instructions, but a few Thumb-2-only instructions remain in the kernel).
-- You must provide: a hardware timer and `malloc/free` (only the `async` path needs the latter).
+- Production / hardware: **arm-none-eabi-gcc**, `-fno-omit-frame-pointer` is mandatory;
+- Compile checks: Zig/clang (used by `tests/compile/matrix.ps1`); a small stdlib shim is needed for
+  freestanding builds;
+- Target: Cortex-M (Thumb). Cortex-M0/M0+/M3/M4/M7 compile; runtime validation needs the compiler
+  condition described in §7.
 
-### 4.2 Get the test toolchain (Windows, optional but recommended)
+Tool installation and network constraints: [docs/TOOLS.md](docs/TOOLS.md).
 
-```powershell
-# Portable install into .tools/ (no admin rights): QEMU / CMake / Ninja / Zig (arm-none-eabi-gcc subject to network)
-node tools/install-tools.mjs
-. .\.tools\env.ps1
-```
-
-Full tool list, QEMU machine choices and smoke-test records: [docs/TOOLS.md](docs/TOOLS.md).
-
-### 4.3 Minimal wiring
+### 4.2 Minimal wiring
 
 ```c
-#include "Async.h"
+#include "async/async.h"
 
-// 1) Board timer setup: the kernel only needs "a callback + a readable 16-bit counter"
-void TimerConfig(size_t Reload, void (*OS_Irq)(void))
+// 1) Board timer: the kernel only needs "a config callback + a 16-bit hardware counter"
+static void timer_config(size_t reload, void (*irq)(void))
 {
-    htim7.Instance->ARR = Reload;
-    OS_Timer_Irq = OS_Irq;
-    HAL_TIM_Base_Start_IT(&htim7);
+    TIM7->ARR = (uint32_t)reload;
+    g_tick_irq = irq;
+    /* start a 1 ms tick interrupt and call g_tick_irq() from it */
 }
 
-// 2) Non-core board behaviour plugs in through the scheduler loop hook (watchdog, sampling, idle stats...)
-void Async_LoopHook(void)
+// 2) Integer condition callback: index=0 initial check, 1..N = which subject fired
+static bool btn_cond(size_t index, size_t user)
 {
-    HAL_WWDG_Refresh(&hwwdg1);
+    (void)index;
+    return *(bool *)(uintptr_t)user;    /* user can hold a pointer */
 }
 
-// 3) Tasks: prefer asyncFast (no heap, no copy)
-asyncFast(void, blink_task, (void)) {
-    AsyncWaitable_NewVal(Timer, 0);
-    SetWaitObj(Timer, AlwaysTrue, );
-    TimeStamp next = GetTimeStamp();
+static AsyncSubject btn_event;
+static AsyncWaitable btn_wait;
+static bool btn_pressed;
+
+asyncFast(void, app, (void)) {
+    static AsyncSubject *const subjects[1] = {&btn_event};
+    AsyncSubject_Init(&btn_event, &btn_pressed);
+    Async_WaitInstall(&btn_wait, btn_cond, (size_t)(uintptr_t)&btn_pressed, subjects, 1);
     while (true) {
-        next += 500 << 16;                  // 500 ms (16.16 fixed point, see §6.3)
-        AsyncWaitAtFast(Timer, next);
-        HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
+        Async_Wait(&btn_wait);          /* suspend until the condition holds */
+        LED_Toggle();
     }
 }
 async_end
 
-void Entry(void) {
-    Async_RunTaskFast(blink_task);
-}
+static void entry(void) { (void)Async_TaskCreate(app); }
 
 int main(void) {
-    HAL_Init();
-    // 4) System clock: TimerFreq_kHz = counter clock in kHz; tick is fixed at 1 ms; range 1..65536
-    Async_SetOSTimer(60000, (uint16_t*)&(htim7.Instance->CNT), TimerConfig, NULL);
-    Async_Run(Entry);   // normally never returns
+    /* clock / GPIO / timer init */
+    Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL);
+    Async_Start(entry);                 /* normally never returns */
 }
 ```
 
-A complete runnable example lives in [examples/STM32H750VBTX](examples/STM32H750VBTX)
-(CubeIDE project: button state machine + event consumer).
+For pure timed waits use `Async_WaitFor(&waitable, Async_Ms(500))` (with an always-false condition).
 
-### 4.4 Usage constraints (read this)
+## 5. API surface
 
-- Inside `async` / `asyncFast` bodies the opening `{` is provided by the macro; close the function with
-  `async_end`. IDE indentation may look odd; that is expected.
-- **Never pass a pointer to a local variable of an ordinary function across a coroutine suspension
-  point** (ordinary frames are not guaranteed to survive).
-- **An `always_inline` failure changes runtime behaviour**: treat inline warnings as errors
-  (`-Winline` / `-Werror=attributes`).
-- `asyncFast` must exit strictly LIFO; the `async` path does not check `malloc` failures (known defect).
-- When using nested functions inside a coroutine, call `asyncNestedFunction(fn)` to fix up the
-  trampoline. That mechanism relies on GCC nested functions and writable code, and is fragile.
-- Interrupt context may only call the ISR-safe subset (currently just `SubjectNotify`); task creation /
-  wait APIs must not be called from interrupts.
-- Calling `SubjectNotify` from an interrupt runs user `Condition` callbacks synchronously in interrupt
-  context; keep them extremely short.
-
-## 5. Current API surface (headers are authoritative)
-
-Public interfaces live in [Inc/Async_Staticinline.h](Inc/Async_Staticinline.h) (macros / inlines) and
-[Inc/Async_Function.h](Inc/Async_Function.h) (functions):
+All public interfaces live in `include/async/`; the header comments are authoritative.
 
 | Group | Interfaces |
 | --- | --- |
-| Start / scheduling | `Async_Run`, `Async_RunTask`, `Async_RunTaskFast`, `Async_SetOSTimer`, `Async_LoopHook` |
-| Coroutine definition | `async`, `asyncFast`, `async_end`, `asyncNestedFunction` |
-| Switching | `Yield`, `YieldFast` |
-| Waiting | `AsyncWaitable_NewVal`, `SetWaitObj`, `AsyncWaitFast`, `AsyncWaitAtFast`, `AsyncWaitForFast` |
-| Notification | `Subject(_Ty)`, `SubjectNotify` |
-| Time | `GetTimeStamp`, `GetTimeStampBase`, `DecodeTimeStampBase` |
-| Internal (visible in headers, do not call) | `__ResetWaitObj`, `__SetWaitObj`, `__RunTask`, `__TestAndReady` |
+| Start / scheduling | `Async_Start`, `Async_TaskCreate`, `Async_TaskCreateStatic`, `Async_LoopHook`, `Async_IdleHook`, `Async_Panic` |
+| Coroutines | `async` / `asyncFast` / `async_end`, `Async_Yield`, `Async_YieldMigrate` |
+| Wait / notify | `AsyncSubject_Init`, `Async_Notify`, `Async_WaitInstall`, `Async_Wait`, `Async_WaitAt`, `Async_WaitFor`, `Async_WaitUninstall` |
+| Time | `Async_SetTimebase`, `Async_Now`, `Async_NowBase`, `Async_Decode`, `Async_Ms`, `Async_Us` |
+| Port layer | `AsyncPort_*` (`port/cortex-m` provides Cortex-M; porting an MCU means touching this layer only) |
 
-## 6. Design notes
+## 6. Verified results
 
-### 6.1 Context switching
+| Verification | Command | Result |
+| --- | --- | --- |
+| Host unit tests | `tests\run-tests.ps1` | 26 checks, 0 failed (timer sort/remove/expiry, timestamp decode, next deadline) |
+| Thumb compile matrix | `powershell -File tests\compile\matrix.ps1` | 30/30: Cortex-M0/M0+/M3/M4/M7 × 6 sources with `-Os -fno-omit-frame-pointer -Wall -Wextra` |
+| QEMU bare-metal harness | `.\tests\qemu\an385\run.ps1` | PASS: mps2-an385 build/run, semihosting `QEMU-HARNESS-OK`, exit code 0 |
+| Hardware debug chain | `.\tools\debug-h750.ps1` | ST-LINK/V2 + STM32H750: reset halt, hardware breakpoint, step, register/memory access, run after detach (see [docs/TOOLS.md](docs/TOOLS.md) §8) |
 
-Switching is two steps: save the current FP into its TCB, then restore FP from the next TCB and jump to
-its PC (see `__RunTask` in [Src/AsyncScheduler.c](Src/AsyncScheduler.c)). Registers are forced to spill at
-suspension points through the `InvalidateRegisters()` clobber list, so no per-register save is needed.
+## 7. Known limitations (important)
 
-For Thumb-1 (Cortex-M0) compatibility, the jump does not use `ldr pc, [Rn, #imm]`; it uses
-`ldr r0, [r0, #imm]` followed by `mov pc, r0` (Thumb-1 cannot encode the former with PC as destination).
+1. **Runtime simulation is limited by the compiler's local-variable addressing**: the suspend / frame
+   migration path requires coroutine locals to be frame-pointer addressed. On this machine clang/Zig use
+   SP-relative addressing for some functions at `-Os/-O0`, so locals break after frame migration
+   (observed as a HardFault in QEMU). Therefore v2 runtime behaviour must be validated with
+   arm-none-eabi-gcc (same as CubeIDE), or the design must move to "per-coroutine stack + save/restore SP"
+   (a v2.1 direction).
+2. `async` (heap frame migration) is experimental; `asyncFast` requires strict LIFO exit.
+3. `examples/STM32H750VBTX` still uses the v1 API and has not been migrated to v2.
+4. Cortex-M0/M0+ pass the compile matrix only; no runtime validation yet.
+5. No priorities, tickless low power, semaphores/event groups yet; `malloc` failure goes to panic.
+6. No CI and no static analysis integration yet; `legacy/` is pending removal.
 
-### 6.2 Waiting and notification
+## 8. Development and testing
 
-- A `Subject` is an observer list; a task registers on one or more Subjects via `SetWaitObj`;
-- the notifier (task or ISR) calls `SubjectNotify`; the kernel evaluates each observer's user `Condition`
-  and puts the task back on the ready queue when it is true;
-- timed waits go to an "unordered" list and are merged with the "ordered" list on expiry;
-- an observer entry overlays the low byte(s) of its pointer with the `Claimed` / `Contested` flags. For
-  this reason **`__ResumeContext_Typedef` is declared `aligned(4)`**: a valid TCB pointer can never have
-  its lowest byte equal `0xFF` (-1), so `-1` safely means "already claimed", distinguishing pointer from
-  flags without hardware atomic instructions.
+```powershell
+# Toolchain (portable install, see docs/TOOLS.md)
+node tools/install-tools.mjs
+. .\.tools\env.ps1
 
-### 6.3 System clock
+# v2 tests
+tests\run-tests.ps1
+powershell -File tests\compile\matrix.ps1
+.\tests\qemu\an385\run.ps1
 
-- `TimeStamp` is a 64-bit **16.16 fixed-point** millisecond counter (1 LSB = 1/65536 ms ≈ 15.26 ns);
-- software maintains 64-bit `CurrentTime + NextTick`, while a 16-bit hardware counter adds sub-tick
-  resolution;
-- `GetTimeStampBase` + `DecodeTimeStampBase` provide a "read twice to avoid tearing, decode later" API;
-- known issue: memory ordering relies on compiler barriers only; monotonicity and worst-case error are
-  unverified.
-
-### 6.4 Non-core extension point: `Async_LoopHook`
-
-The kernel no longer contains any system-call / deferred-call queue (the old `SVC`, `SystemCalls` and
-`SyscallQueue` were removed). If you need such behaviour (registering an action in an ISR and running it
-in scheduler context, or periodic board work), implement it on the application side:
-
-```c
-void Async_LoopHook(void)
-{
-    // Called in "system task" context on every scheduler poll (not in interrupt context)
-    HAL_WWDG_Refresh(&hwwdg1);
-    MyDeferredCall_Drain();   // custom: drain actions registered from ISRs
-}
+# Hardware debug (ST-LINK + STM32H750)
+.\tools\debug-h750.ps1
 ```
 
-Constraints: must be very short, must not block / suspend, must not call task APIs. The default
-implementation is empty (weak symbol).
+Branching: `refactor/v2` is the v2 development branch (tag `v0.2.0-dev`); `main` is the v1 line.
 
-## 7. Implemented / not yet
-
-**Implemented**
-- Cooperative scheduler + ready queue + idle wait (`__WFI`, entry condition has a defect)
-- `asyncFast` on-stack coroutines (no heap, no copy)
-- `async` frame-migration coroutines (heap, copy on entry / exit)
-- Subject/Observer notifications + timed waits + timeout merge sort
-- 16.16 fixed-point system clock and hardware-counter decoding
-- Scheduler loop hook `Async_LoopHook` (entry point for watchdog, deferred calls, board level work)
-
-**Not yet**
-- Safe (non-Fast) wait APIs (`AsyncWait` etc.)
-- Failure returns from `Async_RunTask`, `malloc` failure handling
-- Priorities, tickless low power, no-heap static frame pool, event groups / semaphores / other primitives
-- Build system, unit tests, CI, host simulation, benchmarks
-
-## 8. Known issues (summary)
-
-1. `TimeoutInMS()` dereferences timer lists that may be empty; on H7 the read lands in ITCM and returns 0,
-   which masks the bug at the cost of never entering `__WFI` while idle.
-2. The ready queue's cross-ISR producer / consumer uses an unbounded spin and a race window; list
-   corruption is possible under interrupt pressure.
-3. The `Claimed/Contested` protocol lacks an atomic state machine and formal description (it relies on the
-   alignment rule in §6.2).
-4. `malloc` return values are not checked.
-5. Timestamp / queue cross-context synchronisation uses compiler barriers only.
-6. The example project contains a **copy** of the library (currently kept in sync with the root;
-   ideally it should reference the library directly).
-7. **Cortex-M0 support in progress**: the switch path now uses Thumb-1 encodable instructions, but a few
-   Thumb-2-only instructions / literal-pool range issues remain.
-
-## 9. Repository layout
-
-```
-Inc/                 public headers (Async.h is the entry point)
-Src/                 kernel implementation (AsyncScheduler.c)
-examples/
-  STM32H750VBTX/     CubeIDE example (contains a copy of the library, see §8.6)
-docs/
-  TOOLS.md           test toolchain list and usage
-tools/
-  install-tools.mjs  portable installer for the test toolchain into .tools/
-```
-
-## 10. Contributing and license
-
-What this project needs most right now is **making the mechanism verifiable** (host simulation + QEMU +
-unit tests) and **fixing implicit assumptions in concurrency / real-time behaviour**, rather than adding
-more features. Issues and PRs are welcome; see [docs/TOOLS.md](docs/TOOLS.md) for the test toolchain.
+## 9. License
 
 Apache License 2.0 — see [LICENSE](LICENSE).

@@ -26,20 +26,12 @@ void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
 AsyncStatus Async_TaskCreate(AsyncTaskFn fn);
 
 /**
- * @brief 创建一个栈上 TCB 的任务（零堆分配，但必须 LIFO 结束）。
- * @param fn 任务函数
- * @retval ASYNC_OK / ASYNC_ERR_PARAM
- * @note 仅任务上下文调用，且创建者必须等待其结束（严格 LIFO）。
- */
-AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn);
-
-/**
- * @brief 用调用者提供的存储创建任务（无堆分配）。
- * @param storage 由调用者提供的 TCB 存储（必须覆盖任务整个生命周期）
+ * @brief 用调用者提供的静态存储创建任务（无堆分配）。
+ * @param storage 由调用者提供的 TCB 存储（生命周期必须覆盖任务存续期）
  * @param fn 任务函数
  * @retval ASYNC_OK / ASYNC_ERR_PARAM / ASYNC_ERR_CONTEXT
  */
-AsyncStatus Async_TaskCreateStatic(AsyncTcb *storage, AsyncTaskFn fn);
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn);
 
 /**
  * @brief 调度循环钩子（弱符号，应用可覆盖）。

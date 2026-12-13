@@ -27,8 +27,22 @@ typedef enum {
 /** 任务函数原型：无参数、无返回值。 */
 typedef void (*AsyncTaskFn)(void);
 
-/** 条件回调：返回 true 表示等待条件成立。可能在中断上下文执行（见 async_sync.h）。 */
-typedef bool (*AsyncConditionFn)(void *ctx);
+/**
+ * 条件回调：返回 true 表示等待条件成立。
+ *
+ * @param index 事件序号：0 表示挂起前的初始检查；1..N 表示第 index 个 Subject 触发。
+ *              多条件等待时应对 index 使用 switch-case（整型常量可生成 O(1) 查表跳转）；
+ *              不要用指针作为 switch 值，编译器无法生成跳转表。
+ * @param user  用户在 Async_WaitInstall 时登记的用户上下文（整型，可存指针）。
+ *
+ * 注意：可能在中断上下文执行（见 async_sync.h），必须短小、无阻塞。
+ */
+typedef bool (*AsyncConditionFn)(size_t index, size_t user);
+
+/** 任务控制块静态存储：用于无堆环境下的 Async_TaskCreateStatic。 */
+typedef struct {
+    uintptr_t words[8]; /**< 内部存储，容量足够容纳一个 TCB */
+} AsyncTcbStorage;
 
 /** 硬件时间戳采样：读两次防撕裂 + 延后解码。 */
 typedef struct {
