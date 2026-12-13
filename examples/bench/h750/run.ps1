@@ -100,35 +100,35 @@ finally {
 $match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu=(\d+) isr_min=(\d+) isr_max=(\d+) now_min0=(\d+) now_min1=(\d+) now_avg0=(\d+) now_avg1=(\d+) yield0=(\d+) yield1=(\d+) notify0=(\d+) notify1=(\d+) timeout0=(\d+) timeout1=(\d+) combo0=(\d+) combo1=(\d+) cc0=([0-9a-fA-F]+) cc1=([0-9a-fA-F]+) ticks=(\d+) reads=(\d+) rollbacks=(\d+) max_back=(\d+) retries=(\d+) fallbacks=(\d+) orig_pc=([0-9a-fA-F]+)')
 if (-not $match.Success) { Stop-Run 'could not parse RES line from GDB output' 1 }
 
-function N([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
-function H([int]$i) { return $match.Groups[$i].Value }
+function Num([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
+function HexVal([int]$i) { return $match.Groups[$i].Value }
 $r = @{
     magic = [Convert]::ToUInt32($match.Groups[1].Value, 16)
-    cfsr = H 2
-    cpu_khz = N 3
-    isr_min = N 4
-    isr_max = N 5
-    now_min0 = N 6
-    now_min1 = N 7
-    now_avg0 = N 8
-    now_avg1 = N 9
-    yield0 = N 10
-    yield1 = N 11
-    notify0 = N 12
-    notify1 = N 13
-    timeout0 = N 14
-    timeout1 = N 15
-    combo0 = N 16
-    combo1 = N 17
-    cc0 = H 18
-    cc1 = H 19
-    ticks = N 20
-    reads = N 21
-    rollbacks = N 22
-    max_back = N 23
-    retries = N 24
-    fallbacks = N 25
-    orig_pc = H 26
+    cfsr = HexVal 2
+    cpu_khz = Num 3
+    isr_min = Num 4
+    isr_max = Num 5
+    now_min0 = Num 6
+    now_min1 = Num 7
+    now_avg0 = Num 8
+    now_avg1 = Num 9
+    yield0 = Num 10
+    yield1 = Num 11
+    notify0 = Num 12
+    notify1 = Num 13
+    timeout0 = Num 14
+    timeout1 = Num 15
+    combo0 = Num 16
+    combo1 = Num 17
+    cc0 = HexVal 18
+    cc1 = HexVal 19
+    ticks = Num 20
+    reads = Num 21
+    rollbacks = Num 22
+    max_back = Num 23
+    retries = Num 24
+    fallbacks = Num 25
+    orig_pc = HexVal 26
 }
 $cc0 = [Convert]::ToUInt32($r.cc0, 16)
 $cc1 = [Convert]::ToUInt32($r.cc1, 16)

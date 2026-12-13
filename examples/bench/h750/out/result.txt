@@ -5,8 +5,17 @@
   result magic         : 0x44575442  (0x44575442 = DWTB)
   CFSR                 : 0x00000000
   cycles per 1ms tick  : 64000  (DWT CYCCNT; == CPU MHz if TIM2 clock == CPU clock)
-  Async_Now()          : min 242 / avg 248 cycles
-  TIM2 ISR             : min 177 / max 223 cycles
-  monotonic reads      : 596397  rollbacks=0  max_back_lsb=0
-  seqlock retries      : 2101   fallbacks=0
-  ticks                : 2556
+  TIM2 ISR             : min 44 / max 154 cycles
+
+  项目                          | Cache off            | Cache on
+  ------------------------------+----------------------+----------------------
+  I-Cache / D-Cache             | off   / off          | on    / on
+  Async_Now() min/avg           | 152 / 155            | 63 / 65             
+  任务切换（每 Yield）          | 181 (2.8us)          | 60 (0.9us)          
+  条件等待（Notify 唤醒）       | 1257 (19.6us)        | 529 (8.3us)         
+  延时等待（2ms）               | 191870 (2998us)      | 191958 (2999.3us)   
+  组合等待（1ms 通知/10ms 超时）| 128719 (2011.2us)    | 128268 (2004.2us)   
+
+  monotonic reads      : 100000  rollbacks=0  max_back_lsb=0
+  timestamp retries    : 11   fallbacks=0
+  ticks                : 233

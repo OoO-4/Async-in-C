@@ -1,0 +1,22 @@
+0x08001580 in ?? ()
+ORIG_SP=24080000 ORIG_PC=08001581
+Loading section .isr_vector, size 0xb4 lma 0x24000000
+Loading section .text, size 0x1258 lma 0x240000b4
+Loading section .data, size 0x4 lma 0x2400130c
+Start address 0x240000bc, load size 4880
+Transfer rate: 148 KB/sec, 1626 bytes/write.
+BENCH_PC=240000bc
+Breakpoint 1 at 0x24000728: file C:\Users\32655\Desktop\Github\Async-in-C-\examples\bench\h750\main.c, line 171.
+
+Breakpoint 1, bench_done () at C:\Users\32655\Desktop\Github\Async-in-C-\examples\bench\h750\main.c:171
+171	{
+MAGIC=44575442
+0x24040000 <g_result>:	0x44575442	0x00000000	0x0000fa00	0x0000002c
+0x24040010 <g_result+16>:	0x0000009a	0x00000098	0x0000003f	0x0000009b
+0x24040020 <g_result+32>:	0x00000041	0x000000b5	0x0000003c	0x000004e9
+0x24040030 <g_result+48>:	0x00000211	0x0002ed7e	0x0002edd6	0x0001f6cf
+0x24040040 <g_result+64>:	0x0001f50c	0x00040200	0x00070200	0x000000e9
+0x24040050 <g_result+80>:	0x000186a0	0x00000000	0x00000000	0x0000000b
+0x24040060 <g_result+96>:	0x00000000	0x08001581	0xbdbf77d8	0xf36e358e
+RES magic=44575442 cfsr=00000000 cpu=64000 isr_min=44 isr_max=154 now_min0=152 now_min1=63 now_avg0=155 now_avg1=65 yield0=181 yield1=60 notify0=1257 notify1=529 timeout0=191870 timeout1=191958 combo0=128719 combo1=128268 cc0=00040200 cc1=00070200 ticks=233 reads=100000 rollbacks=0 max_back=0 retries=11 fallbacks=0 orig_pc=08001581
+[Inferior 1 (Remote target) detached]

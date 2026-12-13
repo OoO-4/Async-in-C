@@ -63,7 +63,7 @@ void SysTick_Handler(void)
 }
 
 void HardFault_Handler(void);
-void bench_done(void) __attribute__((noreturn));
+void bench_done(void) __attribute__((noreturn, used, noinline));
 
 void vApplicationTickHook(void)
 {

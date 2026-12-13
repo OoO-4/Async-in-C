@@ -46,22 +46,58 @@ volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4
 
 #define MAGIC_DONE 0x44575442u /* "DWTB" */
 
-/* ---------------- 堆（每任务私有栈来自堆） ---------------- */
+/* ---------------- 堆（每任务私有栈来自堆；first-fit free list） ---------------- */
+
+typedef struct HeapBlock {
+    size_t size;
+    struct HeapBlock *next;
+} HeapBlock;
 
 static uint8_t g_heap[16u * 1024u] __attribute__((aligned(8)));
-static size_t g_heap_used;
+static HeapBlock *g_free_list;
+
+static void heap_init(void)
+{
+    g_free_list = (HeapBlock *)g_heap;
+    g_free_list->size = sizeof(g_heap);
+    g_free_list->next = NULL;
+}
 
 void *malloc(size_t size)
 {
     size = (size + 7u) & ~(size_t)7u;
-    if (size == 0u || g_heap_used + size > sizeof(g_heap)) {
+    if (size == 0u) {
         return NULL;
     }
-    void *p = &g_heap[g_heap_used];
-    g_heap_used += size;
-    return p;
+    /* b->size 包含 HeapBlock 头（8 字节），payload = b->size - 8 */
+    size_t need = size + sizeof(HeapBlock);
+    HeapBlock **prev = &g_free_list;
+    for (HeapBlock *b = g_free_list; b; prev = &b->next, b = b->next) {
+        if (b->size >= need) {
+            if (b->size >= need + sizeof(HeapBlock) + 8u) {
+                HeapBlock *rest = (HeapBlock *)((uint8_t *)b + need);
+                rest->size = b->size - need;
+                rest->next = b->next;
+                *prev = rest;
+            } else {
+                *prev = b->next;
+            }
+            b->size = need;
+            return (void *)(b + 1);
+        }
+    }
+    return NULL;
 }
-void free(void *ptr) { (void)ptr; }
+
+void free(void *ptr)
+{
+    if (!ptr) {
+        return;
+    }
+    HeapBlock *b = (HeapBlock *)ptr - 1;
+    b->next = g_free_list;
+    g_free_list = b;
+}
 
 /* ---------------- DWT / TIM2 ---------------- */
 
@@ -253,6 +289,8 @@ static uint32_t measure_combined(void)
 
 static void measure_pass(uint32_t pass)
 {
+    (void)Async_TaskCreate(peer_yield);
+    g_peer_stop = 0;
     measure_now_cycles(&g_result.now_min[pass], &g_result.now_avg[pass]);
 
     g_result.yield_cycles[pass] = measure_yield(NULL);
@@ -285,6 +323,15 @@ static void measure_pass(uint32_t pass)
 
 async(void, bench_task, (void))
 {
+    /* 结果区是 NOLOAD：先保留 main 已写的字段，再清零其余 */
+    uint32_t saved_cpu = g_result.cpu_khz;
+    uint32_t saved_ldr = g_result.ldr_at_start;
+    for (volatile uint32_t *p = (volatile uint32_t *)&g_result;
+         p < (volatile uint32_t *)((uint8_t *)&g_result + sizeof(g_result)); ++p) {
+        *p = 0u;
+    }
+    g_result.cpu_khz = saved_cpu;
+    g_result.ldr_at_start = saved_ldr;
     /* 安装等待对象 */
     AsyncSubject_Init(&g_subject_notify, NULL);
     AsyncSubject_Init(&g_subject_combo, NULL);
@@ -292,9 +339,6 @@ async(void, bench_task, (void))
     (void)Async_WaitInstall(&g_wait_timeout, cond_never, 0, NULL, 0);
     (void)Async_WaitInstall(&g_wait_combo, cond_notify, 0, g_subjects_combo, 1);
     (void)Async_WaitInstall(&g_wait_combo_delay, cond_never, 0, NULL, 0);
-
-    /* Peer 任务用于切换测量 */
-    (void)Async_TaskCreate(peer_yield);
 
     measure_pass(0); /* Cache off（复位默认） */
 
@@ -304,13 +348,17 @@ async(void, bench_task, (void))
     __ISB();
     measure_pass(1); /* Cache on */
 
+    /* 关闭 D-Cache 并把结果写回物理内存，确保 GDB 读到最终值 */
+    SCB_DisableDCache();
+    __DSB();
+    __ISB();
     g_result.ticks = g_tick_n;
     g_result.isr_min = g_isr_min;
     g_result.isr_max = g_isr_max;
-    SCB_CleanDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
+    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
     __DSB();
     g_result.magic = MAGIC_DONE;
-    SCB_CleanDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
+    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
     __DSB();
     bench_done();
 }
@@ -323,6 +371,7 @@ static void entry(void)
 
 int main(void)
 {
+    heap_init();
     g_result.ldr_at_start = *(volatile uint32_t *)0x08000004u;
     g_result.cfsr = 0;
     if (!dwt_init()) {

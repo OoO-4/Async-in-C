@@ -17,7 +17,7 @@
 | 软件定时器 | ✅ host 单测 + QEMU 超时/组合等待运行验证 |
 | 系统时钟 | ✅ 无锁三域多读；无分支记录函数；QEMU 4900 万次读取 0 回退 |
 | 编译器 | ✅ arm-none-eabi-gcc 与 Zig/clang 均已通过 QEMU 运行测试 |
-| 真机性能/占用/FreeRTOS 对比 | ⏳ 基准固件已更新；ST-LINK 当前 USB 通信异常，待复测 |
+| 真机性能/占用/FreeRTOS 对比 | ✅ STM32H750 实测完成（Cache 开/关、四类等待、RAM/ROM） |
 | 构建/测试 | ✅ host、GCC/Zig 编译矩阵、QEMU 4 套测试脚本；CI 待接入 |
 
 ## 1. 设计目标
@@ -136,20 +136,53 @@ Async_TaskCreateStatic(&tcb, stack, sizeof(stack), task_fn);
 | QEMU 调度/等待运行（Zig/clang） | `.\tests\qemu\an385_lib\run-zig.ps1` | **PASS**（同一固件逻辑，clang 代码生成） |
 | QEMU 时间戳竞争 | `.\tests\qemu\an385_time\run.ps1` | PASS：约 4900 万次读取，0 回退 |
 | QEMU 板级骨架 | `.\tests\qemu\an385\run.ps1` | PASS |
-| 真机 DWT/占用/FreeRTOS | 待 ST-LINK 恢复后复测 | 基准固件已更新（Cache 开/关、四类耗时） |
+| 真机 DWT/耗时/占用（STM32H750 @HSI 64MHz） | `examples\bench\h750\run.ps1`、`examples\bench\freertos_h750\run.ps1` | ✅ Async 与 FreeRTOS 同逻辑；Cache 开/关、Yield/条件/延时/组合等待全部实测（见 §6.2） |
 
 
 ### 6.1 RAM/ROM 占用对比（同 heap 16 KiB、任务栈 1 KiB、Cortex-M7）
 
 | 项 | Async v2.2 | FreeRTOS 同逻辑 |
 | --- | --- | --- |
-| `.text` | 4696 B | 6160 B |
+| `.text` | 4876 B | 6160 B |
 | `.data` | 4 B | 12 B |
 | `.bss` | 17288 B | 16768 B |
-| 合计 | 21988 B | 22940 B |
+| 合计 | 22168 B | 22940 B |
 
-> 由 `arm-none-eabi-size` 统计 RAM 加载 ELF；两者应用逻辑接近但非逐指令相同。
-> 真机耗时（Cache 开/关、四类等待）待 ST-LINK 恢复后补测。
+> 由 `arm-none-eabi-size` 统计 RAM 加载 ELF（heap 均 16 KiB、任务栈约 1 KiB）；两者应用逻辑接近但非逐指令相同。
+
+### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
+
+**Async v2.2**（`examples/bench/h750`，任务私有栈，DWT 测四类等待）：
+
+| 项目 | Cache 关 | Cache 开 |
+| --- | --- | --- |
+| I-Cache / D-Cache | off / off | on / on |
+| `Async_Now()` min/avg | 152 / 155 cycles | 63 / 65 cycles |
+| TIM2 1ms ISR min/max | 44 / 154 cycles | 44 / 154 cycles |
+| 任务切换（每 Yield） | 181 cycles（2.8 µs） | 60 cycles（0.9 µs） |
+| 条件等待（Notify 唤醒） | 1257 cycles（19.6 µs） | 529 cycles（8.3 µs） |
+| 延时等待（请求 2 ms） | 191870 cycles（2998 µs） | 191958 cycles（2999 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 128719 cycles（2011 µs） | 128268 cycles（2004 µs） |
+| 时间戳压测 | 100000 次读取，0 回退，11 次重试，0 兜底 | 同左 |
+
+**FreeRTOS 同逻辑**（`examples/bench/freertos_h750`，Kernel `f388a5c`，ARM_CM7/r0p1 + heap_4）：
+
+| 项目 | Cache 关 | Cache 开 |
+| --- | --- | --- |
+| I-Cache / D-Cache | off / off | on / on |
+| SysTick 1ms ISR min/max | 73 / 492 cycles | 73 / 492 cycles |
+| 任务切换（每 taskYIELD） | 188 cycles（2.9 µs） | 91 cycles（1.4 µs） |
+| 条件等待（二值信号量） | 3685 cycles（57.6 µs） | 1848 cycles（28.9 µs） |
+| `vTaskDelay(2ms)` | 127914 cycles（1999 µs） | 127956 cycles（1999 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 63275 cycles（989 µs） | 63693 cycles（995 µs） |
+
+**对比结论**：
+
+- 上下文切换：Async 181/60 cycles，FreeRTOS 188/91 cycles（Cache 开时 Async 约快 34%）；
+- 条件等待唤醒：Async 1257/529 cycles，FreeRTOS 3685/1848 cycles（Async 少约 3 倍）；
+- 延时类等待：Async 以 16.16 时间戳+1ms tick 判定，请求 2ms 实测约 3ms、1ms 通知约 2ms（量化最多 +1 tick）；
+  FreeRTOS 的 `vTaskDelay` 以整数 tick 计数为基准，2ms≈2ms、1ms≈1ms。该项属于**超时语义差异**，不是 CPU 执行开销；
+- 全部真机运行在 RAM 加载固件中完成，未写 Flash，结束后恢复原固件复位向量。
 ## 7. 时间戳：无锁三域多读（无回退）
 
 时间戳由长期域 bit[63:32]、软件高速域 bit[31:16]、硬件域 bit[15:0] 组成。
@@ -168,8 +201,7 @@ QEMU 实测：约 4900 万次读取，`rollbacks=0`。
 1. **每任务私有栈需要设置大小**；当前无栈溢出检测/水位统计，过大/过小需用户按任务估算；
 2. `async` / `asyncFast` 语义差别已消失（两者均为普通函数），保留宏仅为源码兼容；
 3. 静态任务需用户提供栈，`Async_TaskCreateStatic` 签名与旧版不同；
-4. 真机 Cache 开/关、任务切换/条件等待/延时等待/组合等待耗时、RAM/ROM 占用与 FreeRTOS 对比
-   已准备基准固件，但本机 ST-LINK 当前 USB 通信异常，数据待复测；
+4. 延时类等待的实测时长受 1 ms tick 量化影响（见 §6.2），不是执行开销；
 5. `examples/STM32H750VBTX` 仍是 v1 接口，迁移中；
 6. 无优先级、tickless、信号量等原语；无 CI/静态分析；`legacy/` 待清理。
 

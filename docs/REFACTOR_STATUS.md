@@ -214,3 +214,23 @@ powershell -File tests\compile\matrix.ps1
 - [x] examples/README 说明 RAM 加载、GDB 结果读取、当前 ST-LINK 状态
 - [ ] 待 ST-LINK 重新插拔：跑两个真机基准、补真实 DWT 数据
 - [ ] 待完成：FreeRTOS 基准 run 脚本实机验证、QEMU 功能校验、STM32H750 示例 v2 迁移、最终 tag
+
+## 2026-12-13 18:45–19:20（第六轮：真机数据、FreeRTOS 对比、最终验证）
+
+- [x] ST-LINK 重新插拔恢复（SN 37FF71064E573436DF071343，V2J45S7）
+- [x] **Async v2.2 真机 DWT 实测**（RAM 加载，Cache 关/开）：
+      Async_Now 152/155 → 63/65 cycles；Yield 181 → 60；Notify 1257 → 529；
+      WaitFor(2ms) 191870/191958；组合等待 128719/128268；
+      时间戳 100000 次读 0 回退/11 重试/0 兜底；CFSR 0。
+- [x] **FreeRTOS 同逻辑真机实测**（f388a5c + CM7 port + heap_4）：
+      taskYIELD 188/91；二值信号量 3685/1848；vTaskDelay(2ms) 127914/127956；
+      组合等待 63275/63693；SysTick ISR 73/492；CFSR 0。
+- [x] 修复基准问题：每遍重建 peer、free-list allocator（含 header 尺寸修正）、
+      结果区 NOLOAD 清零/CPU 与复位 PC 保留、D-Cache 关闭后写结果、bench_done noinline。
+- [x] 统一 heap 16 KiB/任务栈 ~1 KiB 后占用：Async `.text 4876 / data 4 / bss 17288`；
+      FreeRTOS `.text 6160 / data 12 / bss 16768`（合计 22168 vs 22940）。
+- [x] README/README.en/TOOLS/examples/README 写入真机数据、对比结论与量化说明；
+      新增两份 `RESULT.md` 作为实测记录。
+- [x] 全量回归：host 219、GCC 35/35、Zig 30/30、QEMU GCC PASS、QEMU Zig PASS、
+      QEMU 时间戳 4892 万读 0 回退、板级骨架 PASS。
+- [x] 内核审计：src 与 include 无 IrqSave/关中断/ldrex/strex/__atomic；内核只用编译器屏障。

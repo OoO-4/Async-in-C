@@ -99,26 +99,26 @@ finally {
 
 $match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu=(\d+) isr_min=(\d+) isr_max=(\d+) yield0=(\d+) yield1=(\d+) notify0=(\d+) notify1=(\d+) timeout0=(\d+) timeout1=(\d+) combo0=(\d+) combo1=(\d+) cc0=([0-9a-fA-F]+) cc1=([0-9a-fA-F]+) ticks=(\d+) orig_pc=([0-9a-fA-F]+)')
 if (-not $match.Success) { Stop-Run 'could not parse RES line from GDB output' 1 }
-function N([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
-function H([int]$i) { return $match.Groups[$i].Value }
+function Num([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
+function HexVal([int]$i) { return $match.Groups[$i].Value }
 $r = @{
     magic = [Convert]::ToUInt32($match.Groups[1].Value, 16)
-    cfsr = H 2
-    cpu_khz = N 3
-    isr_min = N 4
-    isr_max = N 5
-    yield0 = N 6
-    yield1 = N 7
-    notify0 = N 8
-    notify1 = N 9
-    timeout0 = N 10
-    timeout1 = N 11
-    combo0 = N 12
-    combo1 = N 13
-    cc0 = H 14
-    cc1 = H 15
-    ticks = N 16
-    orig_pc = H 17
+    cfsr = HexVal 2
+    cpu_khz = Num 3
+    isr_min = Num 4
+    isr_max = Num 5
+    yield0 = Num 6
+    yield1 = Num 7
+    notify0 = Num 8
+    notify1 = Num 9
+    timeout0 = Num 10
+    timeout1 = Num 11
+    combo0 = Num 12
+    combo1 = Num 13
+    cc0 = HexVal 14
+    cc1 = HexVal 15
+    ticks = Num 16
+    orig_pc = HexVal 17
 }
 $cc0 = [Convert]::ToUInt32($r.cc0, 16)
 $cc1 = [Convert]::ToUInt32($r.cc1, 16)

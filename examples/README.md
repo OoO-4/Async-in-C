@@ -31,16 +31,24 @@
 
 | 项 | Async v2.2 | FreeRTOS（同逻辑） |
 | --- | --- | --- |
-| `.text` | 4696 B | 6160 B |
+| `.text` | 4876 B | 6160 B |
 | `.data` | 4 B | 12 B |
 | `.bss`（含 16 KiB heap） | 17288 B | 16768 B |
-| 合计 | 21988 B | 22940 B |
+| 合计 | 22168 B | 22940 B |
 
 说明：两者应用逻辑接近但不完全相同（Async 版含时间戳单调性统计）；该表用于量级对比，
 真机耗时数据待 ST-LINK 恢复后用 `run.ps1` 采集。
 
-## 当前硬件状态
+## 真机实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
-本机 ST-LINK 连续调试后出现 `DEV_USB_COMM_ERR`，设备管理器中探针消失；重新插拔 USB 后
-重新运行上述 `run.ps1` 即可。`examples/STM32H750VBTX` 仍为 v1 示例，迁移到 v2 的工作
-将在后续提交中完成。
+| 项目 | Async v2.2 Cache 关/开 | FreeRTOS Cache 关/开 |
+| --- | --- | --- |
+| 任务切换（每 Yield） | 181 / 60 cycles | 188 / 91 cycles |
+| 条件等待唤醒 | 1257 / 529 cycles | 3685 / 1848 cycles |
+| 延时等待 2ms | 191870 / 191958 cycles | 127914 / 127956 cycles |
+| 组合等待 1ms+10ms | 128719 / 128268 cycles | 63275 / 63693 cycles |
+
+> Async 的延时等待受 1ms tick 量化影响（2ms 请求实测约 3ms）；FreeRTOS vTaskDelay 按
+> 整数 tick 计数（2ms≈2ms）。该差异是超时语义，不是 CPU 开销。详见仓库根 README §6.2。
+
+`examples/STM32H750VBTX` 仍为 v1 示例，迁移到 v2 的工作将在后续提交中完成。

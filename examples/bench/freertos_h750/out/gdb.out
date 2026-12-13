@@ -1,0 +1,19 @@
+0x08001580 in ?? ()
+ORIG_SP=24080000 ORIG_PC=08001581
+Loading section .isr_vector, size 0xb4 lma 0x24000000
+Loading section .text, size 0x175c lma 0x240000c0
+Loading section .data, size 0xc lma 0x2400181c
+Start address 0x240000c8, load size 6172
+Transfer rate: 136 KB/sec, 2057 bytes/write.
+BENCH_PC=240000c8
+Breakpoint 1 at 0x24000388
+
+Breakpoint 1, 0x24000388 in bench_done ()
+MAGIC=44575442
+0x24040000 <g_result>:	0x44575442	0x00000000	0x0000fa00	0x00000049
+0x24040010 <g_result+16>:	0x000001ec	0x000000bc	0x0000005b	0x00000e65
+0x24040020 <g_result+32>:	0x00000738	0x0001f3aa	0x0001f3d4	0x0000f72b
+0x24040030 <g_result+48>:	0x0000f8cd	0x00040200	0x00070200	0x0000001c
+0x24040040 <g_result+64>:	0x08001581	0x00040200	0x00070200	0x000000e9
+RES magic=44575442 cfsr=00000000 cpu=64000 isr_min=73 isr_max=492 yield0=188 yield1=91 notify0=3685 notify1=1848 timeout0=127914 timeout1=127956 combo0=63275 combo1=63693 cc0=00040200 cc1=00070200 ticks=28 orig_pc=08001581
+[Inferior 1 (Remote target) detached]

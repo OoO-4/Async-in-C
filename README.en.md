@@ -19,7 +19,7 @@ English | [简体中文](README.md)
 | Software timers | ✅ host tests + QEMU timeout/combined-wait runtime tests |
 | System clock | ✅ lock-free 3-domain multi-read, branchless record, no rollback (49M reads on QEMU) |
 | Compilers | ✅ arm-none-eabi-gcc and Zig/clang both pass the QEMU runtime test |
-| HW performance / footprint / FreeRTOS comparison | ⏳ benchmark firmware updated; ST-LINK USB currently unavailable, retest pending |
+| HW performance / footprint / FreeRTOS comparison | ✅ measured on STM32H750 (cache on/off, four wait classes, RAM/ROM) |
 | Build/test | ✅ host, GCC/Zig matrices, four QEMU test suites; CI pending |
 
 ## 1. Design goals
@@ -114,20 +114,35 @@ Async_TaskCreateStatic(&tcb, stack, sizeof(stack), task_fn);
 | QEMU scheduler+waits (Zig/clang) | `tests\qemu\an385_lib\run-zig.ps1` | **PASS** (clang code generation) |
 | QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~49M reads, 0 rollbacks |
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
-| HW DWT/footprint/FreeRTOS | retest pending ST-LINK recovery | benchmark firmware updated (cache on/off, four cost classes) |
+| HW DWT/timing/footprint (STM32H750 @64 MHz HSI) | `examples\bench\h750\run.ps1`, `examples\bench\freertos_h750\run.ps1` | ✅ Async vs FreeRTOS same logic; cache on/off, yield/condition/delay/combined waits measured (see §5.2) |
 
 
 ### 6.1 RAM/ROM footprint (same 16 KiB heap, 1 KiB task stacks, Cortex-M7)
 
 | Item | Async v2.2 | FreeRTOS same logic |
 | --- | --- | --- |
-| `.text` | 4696 B | 6160 B |
+| `.text` | 4876 B | 6160 B |
 | `.data` | 4 B | 12 B |
 | `.bss` | 17288 B | 16768 B |
-| Total | 21988 B | 22940 B |
+| Total | 22168 B | 22940 B |
 
-> Measured with `arm-none-eabi-size` on RAM-loaded ELFs; application logic is close but not identical.
-> Hardware timing (cache on/off, four wait classes) pending ST-LINK recovery.
+> Measured with `arm-none-eabi-size` on RAM-loaded ELFs (16 KiB heap, ~1 KiB task stacks); app logic is close but not identical.
+
+### 5.2 Hardware DWT measurements (STM32H750, 64 MHz HSI, DWT CYCCNT)
+
+Async v2.2 (`examples/bench/h750`): `Async_Now` 152/155 cycles cache-off, 63/65 cache-on;
+task switch 181/60 cycles; Notify wake 1257/529 cycles; WaitFor(2 ms) 191870/191958 cycles;
+combined (1 ms notify + 10 ms timeout) 128719/128268 cycles. 100000 timestamp reads, 0 rollbacks.
+
+FreeRTOS same logic (`examples/bench/freertos_h750`, kernel `f388a5c`, ARM_CM7/r0p1 + heap_4):
+taskYIELD switch 188/91 cycles; binary-semaphore wake 3685/1848 cycles; `vTaskDelay(2 ms)`
+127914/127956 cycles; combined wait 63275/63693 cycles.
+
+Notes: Async delay waits use a 16.16 timestamp plus 1 ms tick check, so a 2 ms request can
+measure ~3 ms and a 1 ms notify ~2 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay`
+uses integer tick counts, so it measures ~2 ms / ~1 ms. This is a timeout-semantics difference,
+not CPU execution overhead. All hardware runs load firmware into AXI SRAM and restore the
+original flash reset vector; flash is never written.
 ## 6. Timestamp: lock-free 3-domain multi-read
 
 Long-term bits[63:32], software-fast bits[31:16], hardware bits[15:0].
@@ -141,8 +156,7 @@ Measured: ~49M reads, 0 rollbacks on QEMU.
 1. Private stacks are fixed-size (no overflow detection/watermark yet);
 2. `async` / `asyncFast` are semantically identical now (plain functions; macros kept for compatibility);
 3. Static task API takes a caller-provided stack (signature changed);
-4. HW cache on/off, switch/wait costs, RAM/ROM footprint and FreeRTOS comparison are prepared but pending
-   because the local ST-LINK currently reports USB communication errors;
+4. Delay waits are quantized by the 1 ms tick; reported durations include that effect, not just CPU overhead;
 5. `examples/STM32H750VBTX` is still v1 API (migration in progress);
 6. No priorities/tickless/semaphores; no CI/static analysis; `legacy/` pending cleanup.
 

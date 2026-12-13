@@ -1,4 +1,4 @@
-﻿# 测试工具链、验证流程与真机调试
+# 测试工具链、验证流程与真机调试
 
 > 本项目是"汇编 + 宏魔法 + 帧迁移"的内核，**必须能重复验证**才敢继续加功能。
 > 本文记录：工具清单与安装、本机实测的网络限制、v2 的测试入口、仿真/理论/实物验证流程、真机调试踩坑。
@@ -108,8 +108,8 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、asyncFast、静态 TCB、迁移任务、DebugInfo | ✅ PASS |
 | **QEMU 调度/等待运行（Zig/clang）** | `.\tests\qemu\an385_lib\run-zig.ps1` | 同一测试逻辑，clang 代码生成（验证挂起路径不依赖编译器局部变量寻址） | ✅ PASS |
 | **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4900 万读，0 回退） |
-| **L3 真机 DWT/占用基准** | `.\examples\bench\h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待耗时、时间戳单调性 | ⏳ 固件已更新；ST-LINK 当前 USB 通信异常，待复测（§9） |
-| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 之前实测通过（§8） |
+| **L3 真机 DWT/耗时/占用** | `.\examples\bench\h750\run.ps1` / `.\examples\bench\freertos_h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待、FreeRTOS 同逻辑对比 | ✅ 实测完成（§13.2） |
+| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 实测通过（§8） |
 
 **v2.2 架构变更（重要）**
 
@@ -360,7 +360,10 @@ RES magic=44575442 cfsr=00000000 cpu_khz=64000 now_min=242 now_avg=248 isr_min=1
   `-fno-omit-frame-pointer` 只是维护 r7 链（内核 `AsyncPort_ReadFP()` 依赖它），
   GCC 在此探针上恰好把局部变量放 r7，clang/Zig 无论 `-Os/-O0/-mframe-pointer=all` 都放 SP；
 - Zig 的 `cc` 直接传 `-mframe-pointer=all` 会报 unknown argument，必须 `-Xclang -mframe-pointer=all`（本机 Zig 0.14.0-dev）；
-- 因此 v2 的帧迁移/挂起路径**不能依赖编译器保证**，这是 §11 已知限制和 v2.1 独立栈设计的原因。
+- **v2.2 更新**：每任务已有私有栈，挂起宏保存/恢复 SP/FP/PC，恢复后先 clobber 再读局部变量，
+  因此**不再要求局部变量走 r7**；上表只说明"不能强制局部变量 r7 寻址"这一事实。
+  v2.2 已用 GCC 与 Zig/clang 分别构建并通过 QEMU 调度/等待运行测试（§13），
+  `-fno-omit-frame-pointer` 仅为维护挂起宏使用的 r7 帧链。
 
 复现命令（PowerShell）：
 
@@ -430,7 +433,7 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 4. 结束后恢复 Flash 复位向量再 `detach`；
 5. 看时间戳问题先读 `Async_TimeGetStats()` 和 `async_kernel.time_seq`（奇数=ISR 更新中），再下断点看 `current_time`。
 
-限制：v2 的挂起/帧迁移路径在当前编译器下仍可能恢复失败（见 §10）；调试单任务/不挂起路径不受影响。
+v2.2：每任务私有栈 + 挂起宏保存 SP/FP/PC，GCC 与 Zig/clang 的 QEMU 运行测试均通过；无需帧迁移。
 上下文切换的调试可见性依赖 `Async_DebugHook` 与 `async_kernel` 字段，不是完整 RTOS 级 trace。
 
 
@@ -451,9 +454,8 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
   - 时间戳单调性（每遍 5 万次读取，统计回退）；
 - 结果写入 AXI SRAM 固定 0x24040000，GDB 在 `bench_done` 断点读回；结束后恢复原 Flash 复位向量。
 
-**当前状态**：固件与 `run.ps1` 已更新，但本机 ST-LINK 在连续多次 GDB 会话后报
-`ST-LINK error (DEV_USB_COMM_ERR)` / `Target USB comms error`，设备管理器已看不到探针；
-需重新插拔 USB 后执行：
+**当前状态**：已重新插拔恢复 ST-LINK 并完成 Async/FreeRTOS 两套真机实测（数据见 §13.2）。
+复跑命令：
 
 ```powershell
 .\examples\bench\h750\run.ps1
@@ -475,10 +477,43 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 
 | 项 | Async v2.2（`examples/bench/h750`） | FreeRTOS（`examples/bench/freertos_h750`） |
 | --- | --- | --- |
-| `.text` | 4696 B | 6160 B |
+| `.text` | 4876 B | 6160 B |
 | `.data` | 4 B | 12 B |
 | `.bss`（含 16 KiB heap） | 17288 B | 16768 B |
-| 合计 | 21988 B | 22940 B |
+| 合计 | 22168 B | 22940 B |
 
 说明：两者应用逻辑接近（Async 版额外含时间戳单调性统计）；FreeRTOS 版含 SysTick/FPU port 代码。
 该表是 ROM/RAM 量级对比，真机耗时仍需 ST-LINK 恢复后由两个 `run.ps1` 采集。
+
+
+### 13.2 真机实测结果（STM32H750，HSI 64 MHz，DWT CYCCNT，RAM 加载）
+
+Async v2.2（`examples/bench/h750`）：
+
+| 项目 | Cache 关 | Cache 开 |
+| --- | --- | --- |
+| I/D-Cache | off/off | on/on |
+| Async_Now min/avg | 152/155 | 63/65 |
+| TIM2 ISR min/max | 44/154 | 44/154 |
+| 任务切换（每 Yield） | 181（2.8µs） | 60（0.9µs） |
+| 条件等待 Notify | 1257（19.6µs） | 529（8.3µs） |
+| WaitFor(2ms) | 191870（2998µs） | 191958（2999µs） |
+| 组合等待（1ms+10ms） | 128719（2011µs） | 128268（2004µs） |
+
+FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap_4）：
+
+| 项目 | Cache 关 | Cache 开 |
+| --- | --- | --- |
+| SysTick ISR min/max | 73/492 | 73/492 |
+| 任务切换（taskYIELD） | 188（2.9µs） | 91（1.4µs） |
+| 条件等待（二值信号量） | 3685（57.6µs） | 1848（28.9µs） |
+| vTaskDelay(2ms) | 127914（1999µs） | 127956（1999µs） |
+| 组合等待 | 63275（989µs） | 63693（995µs） |
+
+结论：
+- 上下文切换：Async 181/60 vs FreeRTOS 188/91 cycles；
+- 条件等待唤醒：Async 1257/529 vs FreeRTOS 3685/1848 cycles（Async 约少 3 倍）；
+- 延时类等待：Async 使用 16.16 时间戳 + 1ms tick 判定，2ms 请求实测约 3ms、1ms 通知约 2ms
+  （最多 +1 tick 量化）；FreeRTOS vTaskDelay 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
+  这是超时语义差异，不是 CPU 执行开销；
+- 两次真机运行均为 RAM 加载固件（不写 Flash），结束后恢复原 Flash 复位向量。
