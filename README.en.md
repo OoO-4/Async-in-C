@@ -7,7 +7,8 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: experimental prototype (v0.2.0-dev.5, branch `refactor/v2.3`) — not production ready.**
+**Status: relatively stable release v0.2.0 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
 | Area | Status |
@@ -187,7 +188,8 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tools\debug-h750.ps1
 ```
 
-Branching: `refactor/v2.3` (current), `refactor/v2.2`/`refactor/v2` (historical), `main` (v1).
+Branches: `v0.2` (relatively stable, v0.2.0); `v0.1`/`main` (v1 principle experiment);
+`refactor/v2.3` points to the same commit as v0.2 (development line); `refactor/v2.2`/`refactor/v2` (historical experiments).
 
 ## 9. License
 

@@ -265,3 +265,13 @@ powershell -File tests\compile\matrix.ps1
 - `async` 每次函数入口/退出一次 malloc/free + 帧拷贝；高频嵌套 async 需评估。
 - `asyncFast` LIFO 是共享栈的固有限制；内层 fast 存活时外层被暂缓。
 - `async` 运行路径仅 GCC 验证；Zig/clang 帧迁移不支持（编译矩阵仍通过）。
+
+## 2026-12-13 21:35–21:50（v0.2 定版）
+
+- [x] 复验完成：host 219；GCC 35/35；Zig 30/30（仅编译）；QEMU an385_lib PASS；
+      QEMU 时间戳约 4780 万读 0 回退；QEMU 骨架 PASS；Async H750 PASS；FreeRTOS H750 PASS。
+- [x] 当前提交定为 **v0.2.0（相对稳定分支 `v0.2`）**；开发分支 `refactor/v2.3` 保持同提交。
+- [x] 原 v1 原理实验版本标记为 **v0.1**（对应 `main` 的 v0.1-dev preview）。
+- [x] README/README.en 更新版本与分支说明；examples 检查通过。
+- [ ] 远端推送（下一步执行）。
+- [ ] 新建性能实验分支 `perf/single-thread-async`，针对单线程异步降低切换/唤醒/帧迁移开销。
