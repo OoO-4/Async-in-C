@@ -1,4 +1,4 @@
-# 本地便携工具链（由 tools/install-tools.mjs 安装）
+﻿# 本地便携工具链（由 tools/install-tools.mjs 安装）
 /.tools/
 
 # 仅本地维护、不随仓库发布的设计/路线图文档
@@ -21,6 +21,7 @@ Release/
 
 # 测试构建产物与工具缓存
 tests/**/out/
+examples/bench/**/out/
 **/.zig-cache/
 
 # GCC 编译矩阵产物
