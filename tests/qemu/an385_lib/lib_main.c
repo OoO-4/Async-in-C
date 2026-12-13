@@ -72,22 +72,41 @@ void SysTick_Handler(void)
     }
 }
 
-void HardFault_Handler(void)
+static char g_line[112];
+static char *put_str(char *p, const char *s);
+static char *put_u32(char *p, uint32_t v);
+static void print_line(void);
+void HardFault_Dump(uint32_t *frame) __attribute__((noreturn));
+void HardFault_Dump(uint32_t *frame)
 {
-    char line[64];
-    char *p = line;
-    const char *s = "V2-SIM-FAULT CFSR=";
-    while (*s) {
-        *p++ = *s++;
-    }
-    uint32_t v = SCB_CFSR;
-    for (int i = 28; i >= 0; i -= 4) {
-        *p++ = "0123456789ABCDEF"[(v >> (unsigned)i) & 0xFu];
-    }
-    *p++ = '\n';
-    *p = '\0';
-    sh_puts(line);
+    char *p = g_line;
+    p = put_str(p, "V2-SIM-FAULT CFSR=");
+    p = put_u32(p, SCB_CFSR);
+    p = put_str(p, " pc=");
+    p = put_u32(p, frame[6]);
+    p = put_str(p, " lr=");
+    p = put_u32(p, frame[5]);
+    p = put_str(p, " psr=");
+    p = put_u32(p, frame[7]);
+    print_line();
+    p = g_line;
+    p = put_str(p, "  r0=");
+    p = put_u32(p, frame[0]);
+    p = put_str(p, " r1=");
+    p = put_u32(p, frame[1]);
+    p = put_str(p, " r2=");
+    p = put_u32(p, frame[2]);
+    p = put_str(p, " r3=");
+    p = put_u32(p, frame[3]);
+    p = put_str(p, " r12=");
+    p = put_u32(p, frame[4]);
+    print_line();
     sh_exit(2);
+}
+
+__attribute__((naked, noreturn)) void HardFault_Handler(void)
+{
+    __asm__ volatile("mrs r0, msp\n\tb HardFault_Dump\n\t");
 }
 
 static void timer_config(size_t reload, void (*irq)(void))
@@ -100,7 +119,6 @@ static void timer_config(size_t reload, void (*irq)(void))
 
 /* ---------------- 输出/断言 ---------------- */
 
-static char g_line[112];
 static int g_failures;
 
 static char *put_str(char *p, const char *s)
@@ -171,6 +189,15 @@ void Async_PanicHook(AsyncStatus reason)
     print_line();
     sh_exit(4);
 }
+static void dbg_print(const char *tag, uint32_t a, uint32_t b, uint32_t c);
+static volatile uint32_t g_dbg_n;
+void Async_DebugHook(uint32_t event, uint32_t a, uint32_t b)
+{
+    if (g_dbg_n < 12u) {
+        ++g_dbg_n;
+        dbg_print("DBG", event, a, b);
+    }
+}
 void Async_LoopHook(void)
 {
     if (g_loop_dbg < 8u) {
@@ -199,6 +226,17 @@ static volatile uint32_t g_mig_steps;
 static volatile uint32_t g_notify_hits;
 static volatile uint32_t g_notifier_started;
 
+static inline uint32_t dbg_sp(void) { uint32_t v; __asm__ volatile("mov %0, sp" : "=r"(v)); return v; }
+static inline uint32_t dbg_fp(void) { uint32_t v; __asm__ volatile("mov %0, r7" : "=r"(v)); return v; }
+static void dbg_print(const char *tag, uint32_t a, uint32_t b, uint32_t c)
+{
+    char *p = g_line;
+    p = put_str(p, tag);
+    p = put_str(p, " sp="); p = put_u32(p, a);
+    p = put_str(p, " fp="); p = put_u32(p, b);
+    p = put_str(p, " n="); p = put_u32(p, c);
+    print_line();
+}
 static AsyncSubject g_subject;
 static AsyncWaitable g_wait_notify;
 static AsyncWaitable g_wait_timeout;
@@ -221,10 +259,14 @@ static bool cond_never(size_t index, size_t user)
 
 async(void, task_a, (void))
 {
+    if (g_a_loops == 0u) dbg_print("A-START", dbg_sp(), dbg_fp(), 0);
     for (uint32_t i = 0; i < 30u; ++i) {
         ++g_a_loops;
+        if (g_a_loops <= 4u) dbg_print("A-LOOP", dbg_sp(), dbg_fp(), i);
         Async_Yield();
+        if (i == 0u && g_a_loops == 1u) dbg_print("A-RESUME", dbg_sp(), dbg_fp(), i);
     }
+    sh_puts("A-DONE\n");
 }
 async_end
 
@@ -234,6 +276,7 @@ async(void, task_b, (void))
         ++g_b_loops;
         Async_Yield();
     }
+    sh_puts("B-DONE\n");
 }
 async_end
 

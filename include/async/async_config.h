@@ -33,7 +33,7 @@
 
 /* async 堆帧下方预留的调用栈余量（字节）：协程运行在私有堆栈上 */
 #ifndef ASYNC_ASYNC_STACK_MARGIN
-#define ASYNC_ASYNC_STACK_MARGIN 132u
+#define ASYNC_ASYNC_STACK_MARGIN 512u
 #endif
 
 #endif /* ASYNC_CONFIG_H */
