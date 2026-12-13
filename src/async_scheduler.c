@@ -191,14 +191,16 @@ static void AsyncTaskStartup(void)
     AsyncScheduler_TaskExit();
 }
 
+static AsyncReg AsyncTaskStackTop(void *mem, size_t bytes)
+{
+    AsyncReg top = (AsyncReg)mem + bytes;
+    return top & ~(AsyncReg)0x7u;
+}
+
 static AsyncStatus AsyncTaskAdmit(AsyncTcb *tcb)
 {
     if (AsyncPort_InInterruptInline()) {
         return ASYNC_ERR_CONTEXT;
-    }
-    if (tcb->sp == 0 && async_kernel.stack_base != 0) {
-        /* 新任务从共享栈基准开始；首个 async 入口会迁移到私有堆栈 */
-        tcb->sp = async_kernel.stack_base;
     }
     AsyncScheduler_ReadyTask(tcb);
     return ASYNC_OK;
@@ -214,13 +216,20 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
     if (!tcb) {
         return ASYNC_ERR_NOMEM;
     }
+    void *stack = malloc(ASYNC_TASK_STACK_SIZE);
+    if (!stack) {
+        free(tcb);
+        return ASYNC_ERR_NOMEM;
+    }
     tcb->next = tcb->prev = tcb;
     tcb->fn = fn;
     tcb->heap = 1;
     tcb->frame = 0;
-    tcb->sp = 0;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
-    tcb->stack_base = 0;
+    tcb->stack_mem = stack;
+    tcb->stack_size = ASYNC_TASK_STACK_SIZE;
+    tcb->sp = AsyncTaskStackTop(stack, ASYNC_TASK_STACK_SIZE);
+    tcb->stack_base = tcb->sp;
     tcb->frame_size = 0;
     return AsyncTaskAdmit(tcb);
 #else
@@ -229,9 +238,10 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
 #endif
 }
 
-AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, void *stack, size_t stack_bytes,
+                                   AsyncTaskFn fn)
 {
-    if (!storage || !fn) {
+    if (!storage || !fn || !stack || stack_bytes < 64u) {
         return ASYNC_ERR_PARAM;
     }
     AsyncTcb *tcb = (AsyncTcb *)storage;
@@ -239,9 +249,11 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
     tcb->fn = fn;
     tcb->heap = 0;
     tcb->frame = 0;
-    tcb->sp = 0;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
-    tcb->stack_base = 0;
+    tcb->stack_mem = NULL;
+    tcb->stack_size = stack_bytes;
+    tcb->sp = AsyncTaskStackTop(stack, stack_bytes);
+    tcb->stack_base = tcb->sp;
     tcb->frame_size = 0;
     return AsyncTaskAdmit(tcb);
 }
@@ -256,18 +268,23 @@ void AsyncScheduler_TaskExit(void)
         next = &async_kernel.system;
     }
     if (self->heap) {
+        free(self->stack_mem);
         free(self);
     }
     Async_DebugHook(2, (uint32_t)(uintptr_t)next, 0);
     AsyncContext_SwitchTo(next);
 }
-
 void AsyncScheduler_YieldCurrent(void)
 {
     AsyncTcb *self = async_kernel.running;
     AsyncList_Remove(self);
     AsyncList_InsertBefore(&async_kernel.system, self);
-    AsyncContext_SwitchTo(AsyncScheduler_PickNext());
+    AsyncTcb *next = AsyncScheduler_PickNext();
+    if (next == self) {
+        /* 只有一个可运行任务：先回系统任务，让定时器/等待队列得到处理 */
+        next = &async_kernel.system;
+    }
+    AsyncContext_SwitchTo(next);
 }
 
 void AsyncScheduler_BlockCurrent(void)

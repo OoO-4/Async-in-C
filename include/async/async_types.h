@@ -41,7 +41,7 @@ typedef bool (*AsyncConditionFn)(size_t index, size_t user);
 
 /** 任务控制块静态存储：用于无堆环境下的 Async_TaskCreateStatic。 */
 typedef struct {
-    uintptr_t words[12]; /**< 内部存储，容量足够容纳一个 TCB */
+    uintptr_t words[12]; /**< 内部存储，容量足够容纳一个 TCB（不含任务私有栈） */
 } AsyncTcbStorage;
 
 /**

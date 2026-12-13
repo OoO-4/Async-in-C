@@ -36,4 +36,9 @@
 #define ASYNC_ASYNC_STACK_MARGIN 512u
 #endif
 
+/* 每任务私有栈大小（字节，默认 512；可在编译选项覆盖） */
+#ifndef ASYNC_TASK_STACK_SIZE
+#define ASYNC_TASK_STACK_SIZE 512u
+#endif
+
 #endif /* ASYNC_CONFIG_H */

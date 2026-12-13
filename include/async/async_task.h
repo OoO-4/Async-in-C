@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_task.h
  * @brief 任务与调度器生命周期。
  *
@@ -26,12 +26,13 @@ void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
 AsyncStatus Async_TaskCreate(AsyncTaskFn fn);
 
 /**
- * @brief 用调用者提供的静态存储创建任务（无堆分配）。
+ * @brief 用调用者提供的静态 TCB 存储 + 私有栈创建任务（无堆分配）。\n * @param stack 任务私有栈（建议 8 字节对齐，大小 >= ASYNC_TASK_STACK_SIZE）\n * @param stack_bytes 栈大小（字节）
  * @param storage 由调用者提供的 TCB 存储（生命周期必须覆盖任务存续期）
  * @param fn 任务函数
  * @retval ASYNC_OK / ASYNC_ERR_PARAM / ASYNC_ERR_CONTEXT
  */
-AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn);
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, void *stack, size_t stack_bytes,
+                                      AsyncTaskFn fn);
 
 /**
  * @brief 调度循环钩子（弱符号，应用可覆盖）。

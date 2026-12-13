@@ -23,6 +23,8 @@ struct AsyncTcb {
     AsyncReg stack_base; /**< 栈帧协程进入时的栈基准 */
     size_t frame_size;   /**< 栈帧协程迁移段大小 */
     uint8_t heap;        /**< 1=堆 TCB（结束需释放） */
+    void *stack_mem;     /**< 私有栈基址（堆任务退出时释放；静态任务为 NULL） */
+    size_t stack_size;   /**< 私有栈大小（字节） */
 };
 
 /** 软件定时器节点（内嵌在 Waitable 中，随等待对象持久化）。 */

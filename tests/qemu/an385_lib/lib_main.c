@@ -173,49 +173,15 @@ static void check(int cond, const char *name, uint32_t detail)
     }
 }
 
-static volatile uint32_t g_loop_dbg;
-
 void Async_PanicHook(AsyncStatus reason)
 {
     char *p = g_line;
     p = put_str(p, "V2-SIM-PANIC reason=");
     p = put_u32(p, (uint32_t)reason);
-    p = put_str(p, " used=");
-    p = put_u32(p, (uint32_t)g_heap_used);
-    p = put_str(p, " req=");
-    p = put_u32(p, (uint32_t)g_failed_alloc);
-    p = put_str(p, " last=");
-    p = put_u32(p, (uint32_t)g_last_alloc);
     print_line();
     sh_exit(4);
 }
-static void dbg_print(const char *tag, uint32_t a, uint32_t b, uint32_t c);
-static volatile uint32_t g_dbg_n;
-void Async_DebugHook(uint32_t event, uint32_t a, uint32_t b)
-{
-    if (g_dbg_n < 12u) {
-        ++g_dbg_n;
-        dbg_print("DBG", event, a, b);
-    }
-}
-void Async_LoopHook(void)
-{
-    if (g_loop_dbg < 8u) {
-        AsyncDebugInfo info;
-        Async_GetDebugInfo(&info);
-        char *p = g_line;
-        p = put_str(p, "V2-DBG loop tick=");
-        p = put_u32(p, info.tick_ms);
-        p = put_str(p, " timers=");
-        p = put_u32(p, info.timer_count);
-        p = put_str(p, " run=");
-        p = put_u32(p, info.run_count);
-        p = put_str(p, " wake=");
-        p = put_u32(p, info.ready_count);
-        print_line();
-        ++g_loop_dbg;
-    }
-}
+
 /* ---------------- 测试任务 ---------------- */
 
 static volatile uint32_t g_a_loops;
@@ -226,17 +192,6 @@ static volatile uint32_t g_mig_steps;
 static volatile uint32_t g_notify_hits;
 static volatile uint32_t g_notifier_started;
 
-static inline uint32_t dbg_sp(void) { uint32_t v; __asm__ volatile("mov %0, sp" : "=r"(v)); return v; }
-static inline uint32_t dbg_fp(void) { uint32_t v; __asm__ volatile("mov %0, r7" : "=r"(v)); return v; }
-static void dbg_print(const char *tag, uint32_t a, uint32_t b, uint32_t c)
-{
-    char *p = g_line;
-    p = put_str(p, tag);
-    p = put_str(p, " sp="); p = put_u32(p, a);
-    p = put_str(p, " fp="); p = put_u32(p, b);
-    p = put_str(p, " n="); p = put_u32(p, c);
-    print_line();
-}
 static AsyncSubject g_subject;
 static AsyncWaitable g_wait_notify;
 static AsyncWaitable g_wait_timeout;
@@ -259,14 +214,10 @@ static bool cond_never(size_t index, size_t user)
 
 async(void, task_a, (void))
 {
-    if (g_a_loops == 0u) dbg_print("A-START", dbg_sp(), dbg_fp(), 0);
     for (uint32_t i = 0; i < 30u; ++i) {
         ++g_a_loops;
-        if (g_a_loops <= 4u) dbg_print("A-LOOP", dbg_sp(), dbg_fp(), i);
         Async_Yield();
-        if (i == 0u && g_a_loops == 1u) dbg_print("A-RESUME", dbg_sp(), dbg_fp(), i);
     }
-    sh_puts("A-DONE\n");
 }
 async_end
 
@@ -276,7 +227,6 @@ async(void, task_b, (void))
         ++g_b_loops;
         Async_Yield();
     }
-    sh_puts("B-DONE\n");
 }
 async_end
 
@@ -316,6 +266,7 @@ static void task_static(void)
 
 static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
+static uintptr_t g_static_stack[ASYNC_TASK_STACK_SIZE / sizeof(uintptr_t)];
 
 async(void, runner, (void))
 {
@@ -365,11 +316,13 @@ async(void, runner, (void))
     check(g_fast_runs == 1, "asyncFast ran", g_fast_runs);
 
     /* 6) 静态 TCB 任务 */
-    check(Async_TaskCreateStatic(&g_static_storage, task_static) == ASYNC_OK, "create static", 1);
+    check(Async_TaskCreateStatic(&g_static_storage, g_static_stack, sizeof(g_static_stack), task_static) == ASYNC_OK, "create static", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_static_runs == 1, "static TCB ran", g_static_runs);
 
     /* 7) 多次超时等待（帧迁移） */
+    st = Async_WaitInstall(&g_wait_migrate, cond_never, 0, NULL, 0);
+    check(st == ASYNC_OK, "install migrate wait", (uint32_t)st);
     check(Async_TaskCreate(task_migrate) == ASYNC_OK, "create migrate task", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(10));
     check(g_mig_steps == 3, "migration task steps", g_mig_steps);
