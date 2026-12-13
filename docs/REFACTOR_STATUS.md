@@ -275,3 +275,17 @@ powershell -File tests\compile\matrix.ps1
 - [x] README/README.en 更新版本与分支说明；examples 检查通过。
 - [ ] 远端推送（下一步执行）。
 - [ ] 新建性能实验分支 `perf/single-thread-async`，针对单线程异步降低切换/唤醒/帧迁移开销。
+
+## 2026-12-13 22:30–23:30（v0.2.1：功能/性能复验、N 任务 Yield、DTCM 跳板、帧优化合并）
+
+- [x] 在 v0.2.0 上完整复验：host 219、GCC 35/35、Zig 30/30、QEMU 调度/等待 PASS、
+      QEMU 时间戳约 5000 万读 0 回退、QEMU 骨架 PASS、H750 Async/FreeRTOS PASS。
+- [x] 新增 Async/FreeRTOS **2~10 任务同时 Yield** 基准，同一 200 轮与相同优先级；
+      Async 每切换 234/68 → 204/62 cycles，FreeRTOS 349/188 → 354/190 cycles。
+- [x] 新增 `examples/bench/h750_stack`：共享栈 AXI SRAM（D-Cache）vs DTCM；
+      DTCM 栈上 GCC 内嵌函数跳板可直接执行，AXI + D-Cache 需 clean/invalidate（约 91 cycles），
+      否则曾触发 CFSR=0x00010000；DTCM 跳板等待 1836/821 cycles。
+- [x] 性能实验：async 帧拷贝字宽 + 4 字展开（入口+出口 1208→455 / 325→138 cycles）
+      **已合并到 v0.2**；单槽帧缓存、删除 Yield 链表操作均被数据/回归否决并记录在 PERF.md。
+- [x] examples/README 与各 RESULT.md、README/TOOLS/VERIFY 更新真实数据。
+- [x] 完整回归后把 v0.2 更新为 v0.2.1 候选；exampels 检查通过。

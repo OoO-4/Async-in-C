@@ -28,6 +28,7 @@ typedef struct {
     volatile uint32_t cache_ctrl[2];
     volatile uint32_t ticks;
     volatile uint32_t ldr_at_start;
+    volatile uint32_t yield_n[9][2]; /* [n-2][cache off/on]，n=2..10 */
 } BenchResult;
 
 volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4)));
@@ -113,12 +114,22 @@ static int dwt_init(void)
 #define YIELD_N 2000u
 
 static volatile uint32_t g_peer_stop;
+static volatile uint32_t g_yield_stop;
 static SemaphoreHandle_t g_sem;
 
 static void peer_task(void *arg)
 {
     (void)arg;
     while (!g_peer_stop) {
+        taskYIELD();
+    }
+    vTaskDelete(NULL);
+}
+
+static void yield_worker_task(void *arg)
+{
+    (void)arg;
+    while (!g_yield_stop) {
         taskYIELD();
     }
     vTaskDelete(NULL);
@@ -139,6 +150,23 @@ static void notifier_delayed_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static void measure_yield_n(uint32_t *out, uint32_t n)
+{
+    g_yield_stop = 0u;
+    for (uint32_t i = 1u; i < n; ++i) {
+        (void)xTaskCreate(yield_worker_task, "yw", configMINIMAL_STACK_SIZE / 2u, NULL, 2, NULL);
+    }
+    const uint32_t rounds = 200u;
+    uint32_t c0 = dwt_now();
+    for (uint32_t i = 0; i < rounds; ++i) {
+        taskYIELD();
+    }
+    uint32_t total = dwt_now() - c0;
+    g_yield_stop = 1u;
+    vTaskDelay(pdMS_TO_TICKS(1));
+    *out = total / (rounds * n);
+}
+
 static void measure_pass(uint32_t pass)
 {
     /* 任务切换：bench 与 peer ping-pong，总周期 / (2*N) */
@@ -152,6 +180,10 @@ static void measure_pass(uint32_t pass)
     g_peer_stop = 1;
     vTaskDelay(pdMS_TO_TICKS(1));
     g_result.yield_cycles[pass] = total / (2u * YIELD_N);
+
+    for (uint32_t n = 2u; n <= 10u; ++n) {
+        measure_yield_n(&g_result.yield_n[n - 2u][pass], n);
+    }
 
     /* 条件等待：二值信号量 */
     (void)xTaskCreate(notifier_task, "notify", configMINIMAL_STACK_SIZE, NULL, 1, NULL);
@@ -178,7 +210,7 @@ static void measure_pass(uint32_t pass)
 static void bench_task(void *arg)
 {
     (void)arg;
-    (void)xTaskCreate(peer_task, "peer", configMINIMAL_STACK_SIZE, NULL, 1, NULL);
+    (void)xTaskCreate(peer_task, "peer", configMINIMAL_STACK_SIZE, NULL, 2, NULL);
     g_sem = xSemaphoreCreateBinary();
 
     measure_pass(0);

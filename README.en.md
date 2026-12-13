@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.0 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.1 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -134,21 +134,39 @@ will be overwritten while suspended.
 
 | Item | Async v2.3 | FreeRTOS same logic |
 | --- | --- | --- |
-| `.text` | 5272 B | 6160 B |
+| `.text` | 5740 B | 6356 B |
 | `.data` | 4 B | 12 B |
-| `.bss` (incl. 16 KiB heap) | 17280 B | 16768 B |
-| Total | 22556 B | 22940 B |
+| `.bss` (incl. 16 KiB heap) | 17352 B | 16840 B |
+| Total | 23096 B | 23208 B |
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 
-Async v2.3: `Async_Now` 159/162 cycles cache-off and 62/66 cache-on; Yield 233/68 cycles;
-Notify wake 2621/1003; WaitFor(2 ms) 188975/190953; combined wait 127013/127665.
+Async v0.2: `Async_Now` 151/159 cycles cache-off and 62/66 cache-on; Yield 234/68 cycles;
+Notify wake 2054/814; WaitFor(2 ms) 190906/191630; combined wait 128206/128105.
 100000 timestamp reads, 0 rollbacks.
 
-FreeRTOS: taskYIELD 188/91 cycles; binary semaphore 3685/1848; `vTaskDelay(2 ms)` 127914/127956;
-combined wait 63275/63693. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
+FreeRTOS (same-priority taskYIELD): 351/91 cycles; binary semaphore 3670/1849;
+`vTaskDelay(2 ms)` 127936/127957; combined wait 63180/63612. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
 so a 2 ms request can measure ~3 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay` uses
 integer tick counts. This is a timeout-semantics difference, not CPU overhead.
+### 5.3 2..10 tasks yielding concurrently (cycles per switch)
+
+| n | Async off/on | FreeRTOS off/on |
+| --- | --- | --- |
+| 2 | 234 / 68 | 349 / 188 |
+| 3 | 218 / 66 | 350 / 188 |
+| 4 | 215 / 64 | 352 / 189 |
+| 5 | 210 / 63 | 353 / 190 |
+| 6 | 211 / 63 | 352 / 190 |
+| 7 | 207 / 62 | 352 / 190 |
+| 8 | 208 / 62 | 355 / 190 |
+| 9 | 203 / 62 | 354 / 190 |
+| 10 | 204 / 62 | 354 / 190 |
+
+FreeRTOS peer/workers use the same priority as the bench task; otherwise `taskYIELD` does not
+switch to lower-priority tasks. DTCM shared-stack and nested trampoline tests are documented in
+`examples/bench/h750_stack/RESULT.md`.
+
 All hardware runs load into AXI SRAM and restore the original flash reset vector.
 
 ## 6. Timestamp: lock-free 3-domain multi-read
@@ -188,7 +206,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tools\debug-h750.ps1
 ```
 
-Branches: `v0.2` (relatively stable, v0.2.0); `v0.1`/`main` (v1 principle experiment);
+Branches: `v0.2` (relatively stable, v0.2.1); `v0.1`/`main` (v1 principle experiment);
 `refactor/v2.3` points to the same commit as v0.2 (development line); `refactor/v2.2`/`refactor/v2` (historical experiments).
 
 ## 9. License

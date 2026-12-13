@@ -6,7 +6,7 @@
 > **协作式调度 + async 自动按需堆帧 + asyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.0（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.1（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -157,10 +157,10 @@ Async_TaskCreateStatic(&tcb, task_fn);
 
 | 项 | Async v2.3 | FreeRTOS 同逻辑 |
 | --- | --- | --- |
-| `.text` | 5272 B | 6160 B |
+| `.text` | 5740 B | 6356 B |
 | `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17280 B | 16768 B |
-| 合计 | 22556 B | 22940 B |
+| `.bss`（含 16 KiB heap） | 17352 B | 16840 B |
+| 合计 | 23096 B | 23208 B |
 
 > `arm-none-eabi-size` 统计；应用逻辑接近但非逐指令相同。Async 不再有每任务固定栈，
 > `async` 的栈帧在运行时按实际大小从 16 KiB heap 分配。
@@ -172,29 +172,46 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | I-Cache / D-Cache | off / off | on / on |
-| `Async_Now()` min/avg | 159 / 162 cycles | 62 / 66 cycles |
+| `Async_Now()` min/avg | 151 / 159 cycles | 62 / 66 cycles |
 | TIM2 1ms ISR min/max | 44 / 154 cycles | 44 / 154 cycles |
-| 任务切换（每 Yield） | 233 cycles（3.6 µs） | 68 cycles（1.1 µs） |
-| 条件等待（Notify 唤醒） | 2621 cycles（41.0 µs） | 1003 cycles（15.7 µs） |
-| 延时等待（请求 2 ms） | 188975 cycles（2952.6 µs） | 190953 cycles（2983.5 µs） |
-| 组合等待（1 ms 通知 + 10 ms 超时） | 127013 cycles（1984.5 µs） | 127665 cycles（1994.7 µs） |
-| 时间戳压测 | 100000 次读取，0 回退，39 次重试，0 兜底 | 同左 |
+| 任务切换（每 Yield） | 234 cycles（3.7 µs） | 68 cycles（1.1 µs） |
+| 条件等待（Notify 唤醒） | 2054 cycles（32.1 µs） | 814 cycles（12.7 µs） |
+| 延时等待（请求 2 ms） | 190906 cycles（2982.9 µs） | 191630 cycles（2994.2 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 128206 cycles（2003.2 µs） | 128105 cycles（2001.6 µs） |
+| 时间戳压测 | 100000 次读取，0 回退，33 次重试，0 兜底 | 同左 |
 
 **FreeRTOS 同逻辑**（Kernel `f388a5c`，ARM_CM7/r0p1 + heap_4）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | SysTick 1ms ISR min/max | 73 / 492 cycles | 73 / 492 cycles |
-| 任务切换（每 taskYIELD） | 188 cycles（2.9 µs） | 91 cycles（1.4 µs） |
-| 条件等待（二值信号量） | 3685 cycles（57.6 µs） | 1848 cycles（28.9 µs） |
-| `vTaskDelay(2ms)` | 127914 cycles（1999 µs） | 127956 cycles（1999 µs） |
-| 组合等待（1 ms 通知 + 10 ms 超时） | 63275 cycles（989 µs） | 63693 cycles（995 µs） |
+| 任务切换（每 taskYIELD，同优先级） | 351 cycles（5.5 µs） | 91 cycles（1.4 µs） |
+| 条件等待（二值信号量） | 3670 cycles（57.3 µs） | 1849 cycles（28.9 µs） |
+| `vTaskDelay(2ms)` | 127936 cycles（1999 µs） | 127957 cycles（1999.3 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 63180 cycles（987.2 µs） | 63612 cycles（993.9 µs） |
+
+### 6.3 2~10 任务同时 Yield（每切换平均周期）
+
+| n | Async Cache 关/开 | FreeRTOS Cache 关/开 |
+| --- | --- | --- |
+| 2 | 234 / 68 | 349 / 188 |
+| 3 | 218 / 66 | 350 / 188 |
+| 4 | 215 / 64 | 352 / 189 |
+| 5 | 210 / 63 | 353 / 190 |
+| 6 | 211 / 63 | 352 / 190 |
+| 7 | 207 / 62 | 352 / 190 |
+| 8 | 208 / 62 | 355 / 190 |
+| 9 | 203 / 62 | 354 / 190 |
+| 10 | 204 / 62 | 354 / 190 |
+
+FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYIELD` 不会切到低优先级任务。
+新增 DTCM 共享栈与内嵌函数跳板测试见 `examples/bench/h750_stack/RESULT.md`。
 
 **结论**：
 
 - 切换：Async 233/68 cycles；FreeRTOS 188/91 cycles（Cache 开时 Async 更小，Cache 关时
   Async 的帧迁移入口开销摊到基准中略高）；
-- 条件等待唤醒：Async 2621/1003 vs FreeRTOS 3685/1848（Async 约少 1.4~1.8 倍）；
+- 条件等待唤醒：Async 2054/814 vs FreeRTOS 3670/1849（Async 约少 1.8~2.3 倍）；
 - 延时类等待：Async 用 16.16 时间戳 + 1ms tick 判定，2ms 请求实测约 3ms、1ms 通知约 2ms
   （最多 +1 tick 量化）；FreeRTOS `vTaskDelay` 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
   这是超时语义差异，不是 CPU 执行开销；
@@ -241,7 +258,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.0）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.1）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

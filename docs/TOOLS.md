@@ -479,10 +479,10 @@ Zig/clang 只通过编译矩阵，运行路径明确不支持。`-fno-omit-frame
 
 | 项 | Async v2.3（`examples/bench/h750`） | FreeRTOS（`examples/bench/freertos_h750`） |
 | --- | --- | --- |
-| `.text` | 5272 B | 6160 B |
+| `.text` | 5740 B | 6356 B |
 | `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17280 B | 16768 B |
-| 合计 | 22556 B | 22940 B |
+| `.bss`（含 16 KiB heap） | 17352 B | 16840 B |
+| 合计 | 23096 B | 23208 B |
 
 说明：两者应用逻辑接近（Async 版额外含时间戳单调性统计）；FreeRTOS 版含 SysTick/FPU port 代码。
 该表是 ROM/RAM 量级对比；真机耗时已由两个 `run.ps1` 采集（§13.2）。
@@ -495,27 +495,38 @@ Async v2.3（`examples/bench/h750`）：
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | I/D-Cache | off/off | on/on |
-| Async_Now min/avg | 159/162 | 62/66 |
+| Async_Now min/avg | 151/159 | 62/66 |
 | TIM2 ISR min/max | 44/154 | 44/154 |
-| 任务切换（每 Yield） | 233（3.6µs） | 68（1.1µs） |
-| 条件等待 Notify | 2621（41.0µs） | 1003（15.7µs） |
-| WaitFor(2ms) | 188975（2952.6µs） | 190953（2983.5µs） |
-| 组合等待（1ms+10ms） | 127013（1984.5µs） | 127665（1994.7µs） |
+| 任务切换（每 Yield） | 234（3.7µs） | 68（1.1µs） |
+| 条件等待 Notify | 2054（32.1µs） | 814（12.7µs） |
+| WaitFor(2ms) | 190906（2982.9µs） | 191630（2994.2µs） |
+| 组合等待（1ms+10ms） | 128206（2003.2µs） | 128105（2001.6µs） |
 
 FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap_4）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | SysTick ISR min/max | 73/492 | 73/492 |
-| 任务切换（taskYIELD） | 188（2.9µs） | 91（1.4µs） |
-| 条件等待（二值信号量） | 3685（57.6µs） | 1848（28.9µs） |
-| vTaskDelay(2ms) | 127914（1999µs） | 127956（1999µs） |
-| 组合等待 | 63275（989µs） | 63693（995µs） |
+| 任务切换（同优先级 taskYIELD） | 351（5.5µs） | 91（1.4µs） |
+| 条件等待（二值信号量） | 3670（57.3µs） | 1849（28.9µs） |
+| vTaskDelay(2ms) | 127936（1999µs） | 127957（1999.3µs） |
+| 组合等待 | 63180（987.2µs） | 63612（993.9µs） |
 
 结论：
-- 上下文切换：Async 233/68 vs FreeRTOS 188/91 cycles；
-- 条件等待唤醒：Async 2621/1003 vs FreeRTOS 3685/1848 cycles（Async 约少 1.4~1.8 倍）；
+- 上下文切换：Async 234/68 vs FreeRTOS 351/91 cycles（同优先级 taskYIELD）；
+- 条件等待唤醒：Async 2054/814 vs FreeRTOS 3670/1849 cycles（Async 约少 1.8~2.3 倍）；
 - 延时类等待：Async 使用 16.16 时间戳 + 1ms tick 判定，2ms 请求实测约 3ms、1ms 通知约 2ms
   （最多 +1 tick 量化）；FreeRTOS vTaskDelay 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
   这是超时语义差异，不是 CPU 执行开销；
 - 两次真机运行均为 RAM 加载固件（不写 Flash），结束后恢复原 Flash 复位向量。
+
+
+## 14. v0.2.1 追加测试（2026-12-13）
+
+- **2~10 任务同时 Yield**：Async `234/68 → 204/62`（n=2..10，Cache 关/开）；
+  FreeRTOS 同优先级 `349/188 → 354/190`。解析器已扩展 `yield_n[9][2]`。
+- **共享栈 DTCM vs D-Cache / 内嵌函数跳板**：新增 `examples/bench/h750_stack`。
+  AXI 栈 + D-Cache 开时栈上 GCC nested-function 跳板需 clean/invalidate（约 91 cycles）；
+  DTCM 无需维护，跳板等待路径 1836/821 cycles（AXI 2043/822 + 维护）。
+- **帧迁移字拷贝优化已合入 v0.2**：入口+出口 1208→455 cycles（Cache 关）、325→138（Cache 开）。
+- 完整记录见 `docs/VERIFY_v0.2.1.md`、`docs/PERF.md` 与各 benchmark 的 `RESULT.md`。

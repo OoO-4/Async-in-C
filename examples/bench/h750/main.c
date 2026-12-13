@@ -40,6 +40,7 @@ typedef struct {
     volatile uint32_t retries;
     volatile uint32_t fallbacks;
     volatile uint32_t ldr_at_start;
+    volatile uint32_t yield_n[9][2]; /* [n-2][cache off/on]，n=2..10 任务同时 Yield */
 } BenchResult;
 
 volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4)));
@@ -179,6 +180,7 @@ static void bench_done(void)
 #define YIELD_N 2000u
 
 static volatile uint32_t g_peer_stop;
+static volatile uint32_t g_yield_stop;
 static AsyncSubject g_subject_notify;
 static AsyncSubject g_subject_combo;
 static AsyncWaitable g_wait_notify;
@@ -204,6 +206,14 @@ static bool cond_never(size_t index, size_t user)
 async(void, peer_yield, (void))
 {
     while (!g_peer_stop) {
+        Async_Yield();
+    }
+}
+async_end
+
+async(void, yield_worker, (void))
+{
+    while (!g_yield_stop) {
         Async_Yield();
     }
 }
@@ -244,7 +254,7 @@ static void measure_now_cycles(volatile uint32_t *out_min, volatile uint32_t *ou
 /* 两任务 ping-pong Yield：总周期 / (2*N) = 单次切换平均周期。
  * 含挂起的函数本身也必须是 async：入口会把它的整段调用帧自动迁移到堆，
  * 这样挂起期间其局部变量/返回地址不会留在共享栈上。 */
-async(void, measure_yield, (uint32_t *out))
+async(void, measure_yield, (volatile uint32_t *out))
 {
     g_peer_stop = 0;
     uint32_t c0 = dwt_now();
@@ -258,7 +268,7 @@ async(void, measure_yield, (uint32_t *out))
 }
 async_end
 
-async(void, measure_notify, (uint32_t *out))
+async(void, measure_notify, (volatile uint32_t *out))
 {
     if (Async_TaskCreate(notifier_once) != ASYNC_OK) {
         *out = 0;
@@ -271,7 +281,7 @@ async(void, measure_notify, (uint32_t *out))
 }
 async_end
 
-async(void, measure_timeout, (uint32_t *out))
+async(void, measure_timeout, (volatile uint32_t *out))
 {
     uint32_t c0 = dwt_now();
     Async_WaitFor(&g_wait_timeout, Async_Ms(2));
@@ -279,7 +289,7 @@ async(void, measure_timeout, (uint32_t *out))
 }
 async_end
 
-async(void, measure_combined, (uint32_t *out))
+async(void, measure_combined, (volatile uint32_t *out))
 {
     if (Async_TaskCreate(notifier_delayed) != ASYNC_OK) {
         *out = 0;
@@ -292,6 +302,24 @@ async(void, measure_combined, (uint32_t *out))
 }
 async_end
 
+async(void, measure_yield_n, (volatile uint32_t *out, uint32_t n))
+{
+    g_yield_stop = 0u;
+    for (uint32_t i = 1u; i < n; ++i) {
+        (void)Async_TaskCreate(yield_worker);
+    }
+    const uint32_t rounds = 200u;
+    uint32_t c0 = dwt_now();
+    for (uint32_t i = 0; i < rounds; ++i) {
+        Async_Yield();
+    }
+    uint32_t total = dwt_now() - c0;
+    g_yield_stop = 1u;
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    *out = total / (rounds * n);
+}
+async_end
+
 static void measure_pass(uint32_t pass)
 {
     (void)Async_TaskCreate(peer_yield);
@@ -299,6 +327,9 @@ static void measure_pass(uint32_t pass)
     measure_now_cycles(&g_result.now_min[pass], &g_result.now_avg[pass]);
 
     measure_yield(&g_result.yield_cycles[pass]);
+    for (uint32_t n = 2u; n <= 10u; ++n) {
+        measure_yield_n(&g_result.yield_n[n - 2u][pass], n);
+    }
     measure_notify(&g_result.notify_cycles[pass]);
     measure_timeout(&g_result.timeout_cycles[pass]);
     measure_combined(&g_result.combined_cycles[pass]);

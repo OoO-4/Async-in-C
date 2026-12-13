@@ -22,6 +22,7 @@ Release/
 # 测试构建产物与工具缓存
 tests/**/out/
 examples/bench/**/out/
+examples/bench/**/out-*/
 **/.zig-cache/
 
 # GCC 编译矩阵产物

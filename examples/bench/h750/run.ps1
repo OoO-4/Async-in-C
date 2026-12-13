@@ -130,6 +130,11 @@ $r = @{
     fallbacks = Num 25
     orig_pc = HexVal 26
 }
+$yn = [regex]::Match($gdbText, 'YN ' + (('([0-9]+) ' * 18).TrimEnd()))
+$ynv = @()
+if ($yn.Success) {
+    for ($i = 1; $i -le 18; $i++) { $ynv += [Convert]::ToUInt32($yn.Groups[$i].Value) }
+}
 $cc0 = [Convert]::ToUInt32($r.cc0, 16)
 $cc1 = [Convert]::ToUInt32($r.cc1, 16)
 $dc0 = if (($cc0 -band 0x10000) -ne 0) { 'on' } else { 'off' }
@@ -159,8 +164,16 @@ $lines = @(
     '',
     ('  monotonic reads      : ' + $r.reads + '  rollbacks=' + $r.rollbacks + '  max_back_lsb=' + $r.max_back),
     ('  timestamp retries    : ' + $r.retries + '   fallbacks=' + $r.fallbacks),
-    ('  ticks                : ' + $r.ticks)
+    ('  ticks                : ' + $r.ticks),
+    '',
+    ('  N-task Yield cycles (n=2..10, off/on):')
 )
+if ($ynv.Count -eq 18) {
+    for ($n = 2; $n -le 10; $n++) {
+        $lines += ('    n=' + $n + ' : ' + $ynv[2*($n-2)] + ' / ' + $ynv[2*($n-2)+1])
+    }
+}
+$lines += @('','')
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }
 $lines | Set-Content (Join-Path $outDir 'result.txt') -Encoding UTF8
