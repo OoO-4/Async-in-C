@@ -34,8 +34,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-//extern DMA_HandleTypeDef hdma_tim7_up;
-//extern TIM_HandleTypeDef htim7; // @suppress("Unused variable declaration in file scope")
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -59,15 +57,9 @@ static void MPU_Config(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 void(*OS_Timer_Irq)(void);
-void TimerConfig(size_t Reload, void(*OS_Irq)(void))//, size_t DMA_Count, uint8_t* DMA_Src, uint8_t* DMA_Dest)
+void TimerConfig(size_t Reload, void(*OS_Irq)(void))
 {
 	htim7.Instance->ARR = Reload;
-//	HAL_DMA_Init(&hdma_tim7_up);
-//	htim7.hdma[0] = &hdma_tim7_up;
-//	hdma_tim7_up.XferCpltCallback = (void(*)(struct __DMA_HandleTypeDef * hdma))OS_Irq;
-//	HAL_DMA_Start_IT(&hdma_tim7_up, (uint32_t)DMA_Src, (uint32_t)DMA_Dest, DMA_Count);
-//	__HAL_TIM_ENABLE_DMA(&htim7, TIM_DMA_UPDATE);
-//	__HAL_TIM_ENABLE(&htim7);
 	OS_Timer_Irq = OS_Irq;
 	HAL_TIM_Base_Start_IT(&htim7);
 }
@@ -77,6 +69,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 	{
 		OS_Timer_Irq();
 	}
+}
+//板级“非核心”行为从内核中剥离：看门狗喂狗通过调度循环钩子接入。
+//内核不再直接引用 HAL / WWDG，换 MCU 时应用侧实现即可。
+void Async_LoopHook(void)
+{
+	HAL_WWDG_Refresh(&hwwdg1);
 }
 
 enum btn{
@@ -116,7 +114,6 @@ asyncFast(void, test1, ()){
 	SetWaitObj(Timer, RetrunTrue, );
 
 	btnListener.Data = &btnStatus;
-//	AsyncWaitAtFast(Timer, (1000 << 16));
 
 	while(true)
 	{
@@ -176,7 +173,6 @@ asyncFast(void, test1, ()){
 		    	}
 		        break;
 		    default:
-//		        btnStatus = BTN_IDLE;
 		        break;
 		    }
 		}
@@ -231,8 +227,6 @@ asyncFast(void, test1, ()){
 }
 async_end
 
-int i;
-int j = 0;
 async(void, test2, ()){
 	AsyncWaitable_NewVal(Waitable, 1);
 	enum btn btnStatus = BTN_IDLE;
@@ -257,37 +251,6 @@ async(void, test2, ()){
 		AsyncWaitForFast(Waitable, (50<<16));
 		HAL_GPIO_TogglePin(LEDonBoard_GPIO_Port, LEDonBoard_Pin);
 	}
-#define yieldtest 0
-#if yieldtest == 1
-	volatile __attribute__((used)) TimeStamp cost = GetTimeStamp();
-	for(i = 0; i < (1 << 25); i++){
-		YieldFast();
-		HAL_GPIO_TogglePin(LEDonBoard_GPIO_Port, LEDonBoard_Pin);
-	}
-	cost = GetTimeStamp() - cost;
-	__asm__ volatile("bkpt");
-#elif yieldtest == 2
-	volatile __attribute__((used)) int64_t max;
-	volatile __attribute__((used)) int64_t current, least;
-restart:
-	__asm__ volatile ("":::"memory");
-	j++;
-	max = 0;
-	least = GetTimeStamp();
-	for(i = 0; i < (1 << 25); i++){
-		HAL_GPIO_TogglePin(LEDonBoard_GPIO_Port, LEDonBoard_Pin);
-		YieldFast();
-		current = GetTimeStamp();
-		if(j < 3 && i > 10)
-			goto restart;
-		if(current - least > max)
-		{
-			max = current - least;
-		}
-		least = current;
-	}
-	__asm__ volatile("bkpt");
-#endif
 
 	while(true)
 	{
@@ -323,7 +286,6 @@ void test3()
 void Entry(void){
 	Async_RunTask(test1);
 	Async_RunTask(test2);
-//	Async_RunTask(test3);
 }
 
 /* USER CODE END 0 */

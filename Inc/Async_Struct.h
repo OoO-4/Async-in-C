@@ -38,11 +38,14 @@ typedef struct __Async_Config{
 typedef struct{RegType sp, hp;size_t size;__Async_Config flags;} __Async_Typedef;
 
 // 异步的可挂起上下文
+// 强制 4 字节对齐：无硬件原子操作的平台上，用指针最低位/低字节与 Claimed、Contested
+// 标志共用一个字段（见 __AsyncWaitable_Typedef）。对齐保证正常指针的最低字节不会等于
+// 0xFF（-1），因此 -1 可安全地作为“已抢占”哨兵值，无需 LDREX/STREX 即可区分指针与标志。
 typedef struct __ResumeContext_Typedef{
 	struct __ResumeContext_Typedef *Next, *Pre;
 	RegType FramePoint;
 	void* ProgramCounter;
-} __ResumeContext_Typedef;
+} __attribute__((aligned(4))) __ResumeContext_Typedef;
 
 // 等待执行对象
 struct __Observation_Typedef{
@@ -53,9 +56,9 @@ typedef union __AsyncWaitable_Typedef{
 	struct {
 		bool(*Condition)(size_t);//
 		volatile union{
-			__ResumeContext_Typedef* Context;
+			__ResumeContext_Typedef* Context;	//指向任务上下文；低字节与下面两个标志重叠
 			struct{
-				int8_t Claimed;					//-1:已抢占。因为内存对齐，Context值不可能0x1结尾。
+				int8_t Claimed;					//-1:已抢占。TCB 4 字节对齐 ⇒ Context 最低字节不可能是 0xFF（-1）
 				int8_t Contested;				//-1:已有处理
 			};
 		}ResumePoint;
@@ -67,9 +70,6 @@ typedef union __AsyncWaitable_Typedef{
 //通知者对象
 #define Subject(_Ty) struct{SubjectBase_Typedef Observers; _Ty *Data;}
 typedef Queue(struct __Observation_Typedef) SubjectBase_Typedef;
-//typedef struct SubjectBase{
-//	Queue(AsyncWaitable_Typedef) Observers;
-//}SubjectBase;
 
 // 软件定时器
 typedef struct __WaitableWithTimeout{
@@ -82,19 +82,8 @@ typedef struct __WaitableWithTimeout{
  *  @brief	用户需要提供的硬件时钟配置函数
  * 	@param	Reload		需要配置的自动重装载值
  * 	@param	OS_Irq		需要被挂载在定时器中断的中断函数
- * 	@param	DMA_Count	使用DMA加速时DMA配置的循环次数			| 禁用DMA加速时参数为0
- * 	@param	DMA_Src		使用DMA加速时DMA配置的源地址（自增）		| 禁用DMA加速时参数为0
- * 	@param	DMA_Dest	使用DMA加速时DMA配置的目的地址（固定地址）	| 禁用DMA加速时参数为0
  */
-typedef void(*TimerConfigFunc)(size_t Reload, void(*OS_Irq)(void));//, size_t DMA_Count, uint8_t* DMA_Src, uint8_t* DMA_Dest);
-
-// 系统函数列表
-typedef enum SystemFunction{
-	SystemFunction_Done = 0,
-	//用于判断系统调用号合法
-	SystemFunction_Count,
-	SystemFunction_UnknowError = -1,
-} SystemFunction;
+typedef void(*TimerConfigFunc)(size_t Reload, void(*OS_Irq)(void));
 
 typedef struct TimeStampBase_Type{
 	union{
@@ -104,13 +93,6 @@ typedef struct TimeStampBase_Type{
 	};
 	uint16_t timerCNT;
 }TimeStampBase_Type;
-
-// 系统调用队列节点
-typedef struct __SystemCall_Typedef{
-	struct __SystemCall_Typedef *Next;
-	RegType (*Param)[];//指向参数列表的指针。仅1个参数时直接传递参数内容
-	SystemFunction SyscallNumber;
-} __SystemCall_Typedef;
 
 // 全局唯一的内核对象
 typedef struct{
@@ -126,12 +108,10 @@ typedef struct{
 			volatile TimeStamp MaxLoopCost;
 			TimeStamp NextTick;//下一时刻时钟。用于
 			void(*TimerCleanup)(void);
-//			size_t TimerDMACount;
 			size_t TimerFreq_kHz;
 			size_t TimerCycle;
 			uint16_t* TimerCNT;
 			__ResumeContext_Typedef* RunningTask;		//当前执行中任务的上下文对象
-			Queue(__SystemCall_Typedef) SyscallQueue;	//维护当前循环中挂起的系统调用
 			RegType StackPointBase;//异步任务的临时栈栈底
 			RegType CalleeFrame;//调用者保存的被调用者栈帧指针
 			size_t	CalleeFrameSize;//调用者保存的被调用者栈帧指针大小

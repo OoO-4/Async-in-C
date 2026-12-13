@@ -10,7 +10,6 @@
 #ifndef ASYNC_RUNNINGTIME_INC_ASYNC_STATICINLINE_H_
 #define ASYNC_RUNNINGTIME_INC_ASYNC_STATICINLINE_H_
 #include <stdlib.h>
-//#include "Async_Atomic.h"
 #include "Async_Struct.h"
 
 //失效全部寄存器、内存
@@ -21,14 +20,6 @@
 #define __VA_ARGS_Count__(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, Num, ...) (Num)
 //获取FP指针
 #define __GetFP()	({RegType temp;__asm__ volatile("mov %0, "__reg_fp"\n": "=r"(temp));temp;})
-//__attribute__((noinline, naked))
-//static RegType __GetFP()
-//{
-//	__asm__ volatile(
-//			"mov r0, "__reg_fp"\n"
-//			"bx lr\n"
-//			);
-//}
 //获取SP指针
 #define __GetSP()	({RegType temp;__asm__ volatile("mov %0, sp\n": "=r"(temp));temp;})
 //设置FP指针
@@ -113,8 +104,6 @@ static inline void AsyncWaitFast(__AsyncWaitable_Typedef* WaitableObj)
 	//阻塞当前任务
 	this->Pre->Next = this->Next;
 	this->Next->Pre = this->Pre;
-//	this->Next = NULL;
-//	this->Pre = NULL;
 	this->FramePoint = __GetFP();
 	if(!(this->FramePoint))goto YieldPoint;//产生goto label，避免label错误
 	this->ProgramCounter = 1 + &&YieldPoint;
@@ -143,7 +132,6 @@ static inline void AsyncWaitAtFast(__AsyncWaitable_Typedef* WaitableObj, TimeSta
 		Timeout.Pre = (__WaitableWithTimeout*)&OS_Kernel.Private.TimerUnordered.Head;
 		Timeout.Next = OS_Kernel.Private.TimerUnordered.Head;
 		OS_Kernel.Private.TimerUnordered.Head = &Timeout;
-//		Timeout.Next->Pre = &Timeout;
 		OS_Kernel.Private.TimerUnordered.Tail = &Timeout;
 	}
 	else
@@ -189,47 +177,6 @@ static inline void __Async_Exit2(__Async_Typedef* __async_p__)
 }
 
 #define AsyncWaitable_NewVal(ValName, MaxSubject) __AsyncWaitable_Typedef ValName[MaxSubject + 1] = {0,}
-/*
-#define Endequeue(Queue_p, Node_p) do{\
-		Node_p->Next=NULL;\
-		typeof(Queue_p->Tail) Tail = Queue_p->Tail;\
-		Queue_p->Tail = Node_p;\
-		Tail->Next = Node_p;\
-		Node_p->Pre = Tail;\
-	}while(0)
-
-#define __SetWaitObj(waitable_p, index, Subjects, ...) \
-	do{\
-		SubjectBase_Typedef *Subject_p = (sizeof(Subjects) == sizeof(uintptr_t))\
-			?(*(SubjectBase_Typedef**)&(Subjects)):((SubjectBase_Typedef*)&(Subjects));\
-		waitable_p[index].HeadLine.Size = index;\
-		Endequeue(Subject_p, ((struct __Observation_Typedef*)(waitable_p + index)));\
-		__VA_OPT__(__SetWaitObj(waitable_p, index + 1, __VA_ARGS__););\
-	}while(0)
-
-//TODO:未实现：清除现场
-#define SetWaitObj(WaitableObj, ConditonFunction, Subjects...) \
-	do{\
-		size_t size;\
-		AsyncWaitable_Typedef* waitable_p;\
-		if(sizeof(WaitableObj)==sizeof(uintptr_t)){\
-			size=sizeof(*(WaitableObj));\
-			waitable_p = *(AsyncWaitable_Typedef**)&(WaitableObj);\
-		}else{\
-			size=sizeof((WaitableObj));\
-			waitable_p = (AsyncWaitable_Typedef*)&(WaitableObj);\
-		}\
-		waitable_p[0].HeadLine.ResumePoint.Context = (void*)-1;\
-		waitable_p[0].HeadLine.Condition = (ConditonFunction);\
-		if(size < (__VA_ARGS_Count(Subjects) + 1) * sizeof(AsyncWaitable_Typedef))\
-		{\
-			waitable_p[0].HeadLine.Size = 0;\
-		}else{\
-			waitable_p[0].HeadLine.Size = __VA_ARGS_Count(Subjects);\
-			__SetWaitObj(waitable_p, 1, Subjects);\
-		}\
-	}while(0)
-	*/
 #define SetWaitObj(WaitableObj, ConditonFunction, Subjects...)\
 	do{\
 		size_t size;\
@@ -251,15 +198,6 @@ static inline void __Async_Exit2(__Async_Typedef* __async_p__)
 			__SetWaitObj(waitable_p, (SubjectBase_Typedef**)temp);\
 		}\
 	}while(0)
-
-
-#define SystemCalls(SystemFunction, ...)\
-	do{\
-		RegType params[] = {__VA_ARGS__};\
-		__SystemCall_Typedef temp = {.Next = NULL, .Param = &params};\
-		OS_Kernel.Private.SyscallQueue.Tail->Next = &temp;\
-		OS_Kernel.Private.SyscallQueue.Tail = &temp;\
-	}while(false)
 
 
 #endif /* ASYNC_RUNNINGTIME_INC_ASYNC_STATICINLINE_H_ */
