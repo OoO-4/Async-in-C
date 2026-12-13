@@ -289,3 +289,15 @@ powershell -File tests\compile\matrix.ps1
       **已合并到 v0.2**；单槽帧缓存、删除 Yield 链表操作均被数据/回归否决并记录在 PERF.md。
 - [x] examples/README 与各 RESULT.md、README/TOOLS/VERIFY 更新真实数据。
 - [x] 完整回归后把 v0.2 更新为 v0.2.1 候选；exampels 检查通过。
+
+## 2026-12-13 23:00–23:50（v0.2.2：定时器/Yield/忙等优化、N~10 Yield、480 MHz）
+
+- [x] 定时器队列按 v1 重写：无序头=最早、O(1) 头插/尾插；头消费触发排序合并；
+      带 2^k 缓存归并；NextDeadline O(1)；deadline 早于下一 tick 时系统任务忙等。
+- [x] Yield 专用队头→队尾旋转替代通用 remove/insert+PickNext；QEMU 全部通过，
+      64 MHz Yield 233/68→191/62 cycles，N=2..10 约 234/68→201/61。
+- [x] 直接删除 Yield 链表操作的失败原因分析：破坏 FIFO 唤醒顺序/非队头选取；后改用旋转修复。
+- [x] 新增 2~10 任务 Yield、32 节点乱序定时器增删、2ms 抖动测试；
+      新增 64/480 MHz 参数（HSI PLL 480，HCLK 240，TIM2 60MHz 计数）。
+- [x] 真机测试：Async/FreeRTOS 64+480、DTCM/跳板全部 PASS；CFSR=0。
+- [x] examples/RESULT/README/TOOLS/VERIFY 更新；完整测试记录见 docs/VERIFY_v0.2.2.md。

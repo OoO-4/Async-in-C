@@ -530,3 +530,16 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   DTCM 无需维护，跳板等待路径 1836/821 cycles（AXI 2043/822 + 维护）。
 - **帧迁移字拷贝优化已合入 v0.2**：入口+出口 1208→455 cycles（Cache 关）、325→138（Cache 开）。
 - 完整记录见 `docs/VERIFY_v0.2.1.md`、`docs/PERF.md` 与各 benchmark 的 `RESULT.md`。
+
+
+## 15. v0.2.2 性能优化（2026-12-13）
+
+- 定时器队列重写：无序头=最早、O(1) 头/尾插入；无序头消费触发带缓存归并排序；
+  `NextDeadline` O(1)；系统任务在 deadline < 下一 tick 时忙等。
+- Yield 修复：不能直接删除 remove/insert 链表操作（会破坏 FIFO 唤醒顺序）；
+  对“当前是队头”的常见路径改用专用队头→队尾旋转。
+- 64 MHz Async：Yield 233/68→191/62；2ms 等待 2983→2021 µs；组合等待 2003→1063 µs；
+  2ms 抖动收敛至约 129415–129465 cycles（Cache 关）。
+- 480 MHz（HSI PLL）Async/FreeRTOS 测试通过；2ms 等待约 2001–2005 µs。
+- 2~10 任务 Yield、32 节点乱序定时器增删、抖动测试已加入 examples/bench。
+- 详细数据：`docs/VERIFY_v0.2.2.md`、`docs/PERF.md`、各 benchmark 的 `RESULT.md`。

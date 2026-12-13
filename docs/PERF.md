@@ -94,3 +94,38 @@ fast LIFO 的前后关系。已完整回退。
 
 任何优化都必须通过：host 219、GCC 35/35、Zig 30/30、QEMU an385_lib、QEMU 时间戳、
 H750 Async/FreeRTOS 基准；涉及编译器的改动需同时确认 `async` 帧迁移仍只在 GCC 上有效。
+
+
+## 7. 定时器队列重写（已合入 v0.2.2）
+
+参考 v1：
+- 无序表头节点保持最早 deadline，插入时比较头节点，O(1) 头插/尾插；
+- 无序头被消费（到期或提前删除）时触发排序合并到有序表；
+- 排序使用带 2^k 级缓存的归并，避免递归分割的多次遍历；
+- `NextDeadline` 只比较 `ord_head`/`un_head`，O(1)；
+- 系统任务发现 deadline 早于下一 tick 时忙等，不再睡到 tick 边界。
+
+64 MHz 效果：
+- 2 ms 延时：2983 → 2021 µs；1 ms 通知组合等待：2003 → 1063 µs；
+- 2 ms 抖动 min/max 从约 139996/191965（旧）收敛到 129415/129465（Cache 关）；
+- Yield 旋转优化：233/68 → 191/62 cycles；N=2..10 约 234/68 → 201/61。
+
+定时器操作微基准（32 节点乱序增删，8 轮平均）：见 `docs/VERIFY_v0.2.2.md` §5。
+旧队列 Cache 开数据偏大，需更严格隔离测量；新队列的 O(1) NextDeadline 与批量到期路径是主要收益。
+
+## 8. Yield 删除链表操作的失败分析
+
+直接删除 `remove + insertBefore` 并切 `self->next` 在 QEMU 上任务计数只到 38/60，随后
+asyncFast 阶段 HardFault。原因是：
+- 新唤醒任务插入队尾，而 `self` 可能位于队尾；直接取 `self->next` 会先运行新唤醒任务，
+  破坏原实现“移自己到队尾、取队头”的 FIFO 顺序；
+- 运行任务不在队头时，后续 Block/Exit 的 `PickNext(head)` 会选到已经运行过的任务。
+
+修复：保留“当前为队头时”的队头→队尾旋转，但用专用指针更新替代通用 remove/insert +
+PickNext 重新扫描；非队头/fast 情况走通用路径。QEMU 全部通过，H750 Yield 降低约 18%。
+
+## 9. 480 MHz
+
+新增 HSI PLL 480 MHz 构建/运行参数：`build.ps1 -Clock480` / `run.ps1 -Clock480`。
+Async 与 FreeRTOS 均完成 480 MHz 测试，数据见 `docs/VERIFY_v0.2.2.md` §4。
+480 MHz 下 Async 2ms 延时约 2001–2005 µs，抖动 <100 cycles；组合等待约 1003–1014 µs。

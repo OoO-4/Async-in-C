@@ -177,7 +177,7 @@ static void notifier_delayed_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static void measure_yield_n(uint32_t *out, uint32_t n)
+static void measure_yield_n(volatile uint32_t *out, uint32_t n)
 {
     g_yield_stop = 0u;
     for (uint32_t i = 1u; i < n; ++i) {

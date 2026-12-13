@@ -1,74 +1,67 @@
 # Examples / test samples
 
-本目录放 v0.2（v2.3 内核）的可运行测试样例。真机样例统一用 **RAM 加载**
-（ST-LINK + GDB，不写 Flash），结果写入 AXI SRAM 固定地址，由 GDB 读回。
+本目录放 v0.2 的可运行测试样例。真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash）。
 
 ## `bench/h750` — Async DWT 基准
 
-- `async` 自动按需堆帧（无每任务固定栈）；bench/peer/notifier 任务；
-- 同一固件跑两遍：Cache 关 → 打开 I/D-Cache；
-- 测量：`Async_Now`、任务切换、条件等待、2ms 延时等待、组合等待、时间戳单调性，
-  以及 **2~10 个任务同时 Yield** 的每切换平均周期；
-- 构建/运行：
-
-```powershell
-.\examples\bench\h750\build.ps1
-.\examples\bench\h750\run.ps1
-```
+- `async` 自动按需堆帧；有序/无序软件定时器；deadline 早于下一 tick 时忙等；
+- 同一固件 Cache 关/开两遍；
+- 测：`Async_Now`、任务切换、条件等待、2ms 延时抖动、组合等待、时间戳、
+  **2~10 任务同时 Yield**、**32 节点乱序定时器增删**；
+- 480 MHz：`run.ps1 -Clock480`（HSI PLL 480 MHz，TIM2 60 MHz 计数）。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
-- FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4，见 `third_party/FreeRTOS-Kernel`）；
-- 相同的四类等待 + 相同的 2~10 任务 Yield 测试；bench/peer/worker 使用**相同优先级**；
-- 构建/运行：
+- FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；
+- 相同等待与 2~10 任务 Yield 测试；peer/worker 与 bench 同优先级；
+- 480 MHz：`run.ps1 -Clock480`（FreeRTOSConfig 的 `configCPU_CLOCK_HZ` 由构建参数覆盖）。
 
-```powershell
-.\examples\bench\freertos_h750\build.ps1
-.\examples\bench\freertos_h750\run.ps1
-```
+## `bench/h750_stack` — 共享栈 DTCM vs D-Cache / 内嵌函数跳板
 
-## `bench/h750_stack` — 共享栈 DTCM vs D-Cache
+- AXI SRAM 共享栈（D-Cache）vs DTCM 共享栈；
+- AXI + D-Cache 开时栈上 GCC nested-function 跳板需 clean/invalidate（约 91 cycles）；
+  DTCM 无需维护，跳板直接执行；
+- 运行：`run.ps1 -Stack axi` / `-Stack dtcm`。
 
-- 同一 `asyncFast`/共享栈运行时分别使用 AXI SRAM（D-Cache）和 DTCM 栈；
-- 测快速任务切换、`async` 自动堆帧入口/出口、GCC 内嵌函数跳板；
-- AXI + D-Cache 下栈上跳板需要 clean/invalidate（约 91 cycles）；DTCM 无需维护；
-- 运行：`.\examples\bench\h750_stack\run.ps1 -Stack axi` 或 `-Stack dtcm`；
-- 详细数据见该目录 `RESULT.md`。
-
-## 占用对比（RAM 加载 ELF，heap 16 KiB，Cortex-M7，`arm-none-eabi-size`）
-
-| 项 | Async v0.2（含优化） | FreeRTOS（同逻辑） |
-| --- | --- | --- |
-| `.text` | 5740 B | 6356 B |
-| `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17352 B | 16840 B |
-| 合计 | 23096 B | 23208 B |
-
-## 真机实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
+## 64 MHz 实测摘要
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 任务切换（每 Yield） | 234 / 68 cycles | 351 / 91 cycles |
-| 条件等待唤醒 | 2054 / 814 cycles | 3670 / 1849 cycles |
-| 延时等待 2ms | 190906 / 191630 cycles | 127936 / 127957 cycles |
-| 组合等待 1ms+10ms | 128206 / 128105 cycles | 63180 / 63612 cycles |
+| 任务切换（每 Yield） | 191 / 62 | 350 / 91 |
+| 条件等待唤醒 | 2048 / 836 | 3670 / 1849 |
+| 延时等待 2ms | 129345 / 128512 | 127933 / 127960 |
+| 组合等待 1ms+10ms | 68054 / 65616 | 63176 / 63607 |
 
-### 2~10 任务同时 Yield（每切换平均周期，Cache 关/开）
+2ms 延时抖动（8 次 min/max）：Async 129415/129465（Cache 关）、128508/128572（Cache 开）。
 
-| n | Async | FreeRTOS |
+## 480 MHz 实测摘要
+
+| 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 2 | 234 / 68 | 349 / 188 |
-| 3 | 218 / 66 | 350 / 188 |
-| 4 | 215 / 64 | 352 / 189 |
-| 5 | 210 / 63 | 353 / 190 |
-| 6 | 211 / 63 | 352 / 190 |
-| 7 | 207 / 62 | 352 / 190 |
-| 8 | 208 / 62 | 355 / 190 |
-| 9 | 203 / 62 | 354 / 190 |
-| 10 | 204 / 62 | 354 / 190 |
+| 任务切换（每 Yield） | 346 / 64 | 526 / 90 |
+| 条件等待唤醒 | 3217 / 872 | 5511 / 1984 |
+| 延时等待 2ms | 962378 / 960526 | 959874 / 959969 |
+| 组合等待 1ms+10ms | 486608 / 481612 | 478751 / 479608 |
 
-> Async 的延时等待受 1ms tick 量化影响（2ms 请求实测约 3ms）；FreeRTOS `vTaskDelay`
-> 按整数 tick 计数（2ms≈2ms）。该差异是超时语义，不是 CPU 开销。
-> 详细数据见各 benchmark 目录的 `RESULT.md`。
+## 软件定时器（32 节点乱序增删，8 轮平均，64 MHz）
 
-`examples/STM32H750VBTX` 仍是 v0.1 接口的原理示例；v0.2 的可运行测试样例以本目录为准。
+| 操作 | 旧队列 Cache 关/开 | 新队列 Cache 关/开 |
+| --- | --- | --- |
+| 插入 | 52 / 330 | 87 / 54 |
+| 删除（含最早节点提前删除） | 22 / 126 | 31 / 19 |
+| 到期（排序+摘取） | 125 / 648 | 657 / 52 |
+| NextDeadline | 48 / 282 | 253 / 19 |
+
+> 旧队列 Cache 开数据受无序表遍历/代码布局影响偏大，作为趋势对比；新队列 `NextDeadline`
+> O(1)，删除/到期在 Cache 开时明显降低。详细数据见各目录 `RESULT.md`。
+
+## 占用（RAM 加载 ELF，含全部基准代码，非纯内核）
+
+| 项 | Async | FreeRTOS |
+| --- | --- | --- |
+| `.text` | 6924 B | 6568 B |
+| `.data` | 4 B | 12 B |
+| `.bss` | 18568 B | 16840 B |
+| 合计 | 25496 B | 23420 B |
+
+`examples/STM32H750VBTX` 仍是 v0.1 原理示例；v0.2 的可运行测试样例以本目录为准。

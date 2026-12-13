@@ -6,7 +6,7 @@
 > **协作式调度 + async 自动按需堆帧 + asyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.1（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.2（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -157,10 +157,10 @@ Async_TaskCreateStatic(&tcb, task_fn);
 
 | 项 | Async v2.3 | FreeRTOS 同逻辑 |
 | --- | --- | --- |
-| `.text` | 5740 B | 6356 B |
+| `.text` | 6924 B | 6568 B |
 | `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17352 B | 16840 B |
-| 合计 | 23096 B | 23208 B |
+| `.bss`（含 16 KiB heap） | 18568 B | 16840 B |
+| 合计 | 25496 B | 23420 B |
 
 > `arm-none-eabi-size` 统计；应用逻辑接近但非逐指令相同。Async 不再有每任务固定栈，
 > `async` 的栈帧在运行时按实际大小从 16 KiB heap 分配。
@@ -172,12 +172,12 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | I-Cache / D-Cache | off / off | on / on |
-| `Async_Now()` min/avg | 151 / 159 cycles | 62 / 66 cycles |
+| `Async_Now()` min/avg | 155 / 157 cycles | 62 / 66 cycles |
 | TIM2 1ms ISR min/max | 44 / 154 cycles | 44 / 154 cycles |
-| 任务切换（每 Yield） | 234 cycles（3.7 µs） | 68 cycles（1.1 µs） |
-| 条件等待（Notify 唤醒） | 2054 cycles（32.1 µs） | 814 cycles（12.7 µs） |
-| 延时等待（请求 2 ms） | 190906 cycles（2982.9 µs） | 191630 cycles（2994.2 µs） |
-| 组合等待（1 ms 通知 + 10 ms 超时） | 128206 cycles（2003.2 µs） | 128105 cycles（2001.6 µs） |
+| 任务切换（每 Yield） | 191 cycles（3.0 µs） | 62 cycles（1.0 µs） |
+| 条件等待（Notify 唤醒） | 2048 cycles（32.0 µs） | 836 cycles（13.1 µs） |
+| 延时等待（请求 2 ms） | 129345 cycles（2021 µs） | 128512 cycles（2008 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 68054 cycles（1063.3 µs） | 65616 cycles（1025.2 µs） |
 | 时间戳压测 | 100000 次读取，0 回退，33 次重试，0 兜底 | 同左 |
 
 **FreeRTOS 同逻辑**（Kernel `f388a5c`，ARM_CM7/r0p1 + heap_4）：
@@ -185,24 +185,36 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | SysTick 1ms ISR min/max | 73 / 492 cycles | 73 / 492 cycles |
-| 任务切换（每 taskYIELD，同优先级） | 351 cycles（5.5 µs） | 91 cycles（1.4 µs） |
+| 任务切换（每 taskYIELD，同优先级） | 350 cycles（5.5 µs） | 91 cycles（1.4 µs） |
 | 条件等待（二值信号量） | 3670 cycles（57.3 µs） | 1849 cycles（28.9 µs） |
-| `vTaskDelay(2ms)` | 127936 cycles（1999 µs） | 127957 cycles（1999.3 µs） |
-| 组合等待（1 ms 通知 + 10 ms 超时） | 63180 cycles（987.2 µs） | 63612 cycles（993.9 µs） |
+| `vTaskDelay(2ms)` | 127933 cycles（1999 µs） | 127960 cycles（1999.5 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 63176 cycles（987.2 µs） | 63607 cycles（993.9 µs） |
 
-### 6.3 2~10 任务同时 Yield（每切换平均周期）
+### 6.3 480 MHz 测试（HSI PLL 480 MHz）
+
+| 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
+| --- | --- | --- |
+| 任务切换 | 346 / 64 | 526 / 90 |
+| 条件等待唤醒 | 3217 / 872 | 5511 / 1984 |
+| 延时等待 2 ms | 962378 / 960526 | 959874 / 959969 |
+| 组合等待 1ms+10ms | 486608 / 481612 | 478751 / 479608 |
+
+Async 2ms 抖动 min/max：962188/962280（Cache 关）、960529/960572（Cache 开）。
+480 MHz 各项目耗时（µs）与 64 MHz 接近，说明延迟主要由 1ms tick 语义而非 CPU 频率决定。
+
+### 6.4 2~10 任务同时 Yield（每切换平均周期）
 
 | n | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 2 | 234 / 68 | 349 / 188 |
-| 3 | 218 / 66 | 350 / 188 |
-| 4 | 215 / 64 | 352 / 189 |
-| 5 | 210 / 63 | 353 / 190 |
-| 6 | 211 / 63 | 352 / 190 |
-| 7 | 207 / 62 | 352 / 190 |
-| 8 | 208 / 62 | 355 / 190 |
-| 9 | 203 / 62 | 354 / 190 |
-| 10 | 204 / 62 | 354 / 190 |
+| 2 | 201 / 61 | 349 / 188 |
+| 3 | 195 / 60 | 350 / 188 |
+| 4 | 192 / 58 | 352 / 189 |
+| 5 | 182 / 57 | 353 / 190 |
+| 6 | 178 / 57 | 352 / 190 |
+| 7 | 175 / 56 | 352 / 190 |
+| 8 | 174 / 56 | 355 / 190 |
+| 9 | 177 / 56 | 354 / 190 |
+| 10 | 172 / 56 | 354 / 190 |
 
 FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYIELD` 不会切到低优先级任务。
 新增 DTCM 共享栈与内嵌函数跳板测试见 `examples/bench/h750_stack/RESULT.md`。
@@ -258,7 +270,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.1）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.2）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

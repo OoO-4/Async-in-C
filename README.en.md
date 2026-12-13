@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.1 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.2 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -134,26 +134,26 @@ will be overwritten while suspended.
 
 | Item | Async v2.3 | FreeRTOS same logic |
 | --- | --- | --- |
-| `.text` | 5740 B | 6356 B |
+| `.text` | 6924 B | 6568 B |
 | `.data` | 4 B | 12 B |
-| `.bss` (incl. 16 KiB heap) | 17352 B | 16840 B |
-| Total | 23096 B | 23208 B |
+| `.bss` (incl. 16 KiB heap) | 18568 B | 16840 B |
+| Total | 25496 B | 23420 B |
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 
-Async v0.2: `Async_Now` 151/159 cycles cache-off and 62/66 cache-on; Yield 234/68 cycles;
-Notify wake 2054/814; WaitFor(2 ms) 190906/191630; combined wait 128206/128105.
+Async v0.2: `Async_Now` 155/157 cycles cache-off and 62/66 cache-on; Yield 191/62 cycles;
+Notify wake 2048/836; WaitFor(2 ms) 129345/128512; combined wait 68054/65616.
 100000 timestamp reads, 0 rollbacks.
 
-FreeRTOS (same-priority taskYIELD): 351/91 cycles; binary semaphore 3670/1849;
-`vTaskDelay(2 ms)` 127936/127957; combined wait 63180/63612. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
+FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
+`vTaskDelay(2 ms)` 127933/127960; combined wait 63176/63607. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
 so a 2 ms request can measure ~3 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay` uses
 integer tick counts. This is a timeout-semantics difference, not CPU overhead.
 ### 5.3 2..10 tasks yielding concurrently (cycles per switch)
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |
-| 2 | 234 / 68 | 349 / 188 |
+| 2 | 201 / 61 | 349 / 188 |
 | 3 | 218 / 66 | 350 / 188 |
 | 4 | 215 / 64 | 352 / 189 |
 | 5 | 210 / 63 | 353 / 190 |
@@ -206,7 +206,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tools\debug-h750.ps1
 ```
 
-Branches: `v0.2` (relatively stable, v0.2.1); `v0.1`/`main` (v1 principle experiment);
+Branches: `v0.2` (relatively stable, v0.2.2); `v0.1`/`main` (v1 principle experiment);
 `refactor/v2.3` points to the same commit as v0.2 (development line); `refactor/v2.2`/`refactor/v2` (historical experiments).
 
 ## 9. License
