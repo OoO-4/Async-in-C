@@ -17,6 +17,8 @@
 
 AsyncKernel async_kernel;
 static AsyncTimerQueue async_timers;
+static void AsyncScheduler_TaskExit(void) __attribute__((noreturn));
+static void AsyncScheduler_RunLoop(void) __attribute__((noreturn));
 
 _Static_assert(sizeof(AsyncTcb) <= sizeof(AsyncTcbStorage), "AsyncTcbStorage is too small");
 
@@ -50,11 +52,6 @@ AsyncTcb *AsyncScheduler_Current(void)
     return async_kernel.running;
 }
 
-AsyncReg AsyncScheduler_StackBase(void)
-{
-    return async_kernel.stack_base;
-}
-
 void Async_GetDebugInfo(AsyncDebugInfo *info)
 {
     if (!info) {
@@ -86,12 +83,12 @@ void Async_GetDebugInfo(AsyncDebugInfo *info)
 
 /* ---------------- 运行队列 ---------------- */
 
-void AsyncScheduler_ReadyTask(AsyncTcb *tcb)
+static void AsyncScheduler_ReadyTask(AsyncTcb *tcb)
 {
     AsyncList_InsertBefore(&async_kernel.system, tcb);
 }
 
-AsyncTcb *AsyncScheduler_NextRunnable(void)
+static AsyncTcb *AsyncScheduler_NextRunnable(void)
 {
     AsyncTcb *sentinel = &async_kernel.system;
     for (AsyncTcb *t = sentinel->next; t != sentinel; t = t->next) {
@@ -118,7 +115,7 @@ static void AsyncScheduler_PrepareSwitch(AsyncTcb *next)
     }
 }
 
-AsyncTcb *AsyncScheduler_PickNext(void)
+static AsyncTcb *AsyncScheduler_PickNext(void)
 {
     AsyncTcb *next = AsyncScheduler_NextRunnable();
     return next ? next : &async_kernel.system;
@@ -185,7 +182,7 @@ static void AsyncScheduler_ScanWaiting(void)
     }
 }
 
-void AsyncScheduler_DrainWakeQueue(void)
+static void AsyncScheduler_DrainWakeQueue(void)
 {
     AsyncWakeQueue *q = &async_kernel.wake;
     while (q->head != q->tail) {
@@ -260,7 +257,7 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
     return AsyncTaskAdmit(tcb);
 }
 
-void AsyncScheduler_TaskExit(void)
+static void AsyncScheduler_TaskExit(void)
 {
     AsyncTcb *self = async_kernel.running;
     Async_DebugHook(1, (uint32_t)(uintptr_t)self, 0);
@@ -330,7 +327,7 @@ void AsyncScheduler_BlockCurrent(void)
 
 /* ---------------- 睡眠/超时 ---------------- */
 
-void AsyncScheduler_HandleExpired(void)
+static void AsyncScheduler_HandleExpired(void)
 {
     AsyncTime now = Async_Now();
     if (async_timers.un_head) {
@@ -387,7 +384,7 @@ void Async_Start(AsyncTaskFn entry)
     AsyncScheduler_RunLoop();
 }
 
-void AsyncScheduler_RunLoop(void)
+static void AsyncScheduler_RunLoop(void)
 {
     AsyncTcb *sentinel = &async_kernel.system;
     async_kernel.stack_base = AsyncPort_ReadSPInline();

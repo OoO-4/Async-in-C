@@ -23,6 +23,19 @@
   DTCM 无需维护，跳板直接执行；
 - 运行：`run.ps1 -Stack axi` / `-Stack dtcm`。
 
+## `bench/h750_ram` — RAM 分配/水位线
+
+- 任务数量/深度/体型参数化；
+- 统计 heap 当前/峰值/分配次数/单次最大分配，共享栈 painting 水位；
+- 运行：`run.ps1 -TaskCount N -TaskDepth D -TaskSize S`；
+- 数据与理论分析见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md)。
+
+## `bench/h750_flash` — Flash 简单运行测试
+
+- 代码/向量表在内部 Flash 0x08000000，栈/结果在 AXI SRAM；
+- 运行 `run.ps1` 自动备份原 Flash、编程、运行、读取结果并写回备份；
+- 实测 `magic=0x464C4153`，CFSR=0，yields=10，waiter/notify 完成。
+
 ## 64 MHz 实测摘要
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |

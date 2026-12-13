@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.2 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.3 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 

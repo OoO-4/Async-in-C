@@ -6,7 +6,7 @@
 > **协作式调度 + async 自动按需堆帧 + asyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.2（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.3（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -19,7 +19,7 @@
 | 软件定时器 | ✅ host 单测 + QEMU 超时/组合等待运行验证 |
 | 系统时钟 | ✅ 无锁三域多读无回退；无分支记录；QEMU 约 4400 万读 0 回退（随宿主负载波动） |
 | 编译器 | ✅ GCC 完整运行验证；Zig/clang **仅编译矩阵**，`async` 帧迁移运行路径不支持 |
-| 真机测试 | ✅ STM32H750 Async/FreeRTOS 同逻辑、Cache 开/关、RAM/ROM 对比 |
+| 真机测试 | ✅ STM32H750 Async/FreeRTOS、Cache 开/关、RAM 水位线、内部 Flash 运行 |
 | CI/静态分析 | ⬜ 未接入 |
 
 ## 1. 设计目标
@@ -270,7 +270,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.2）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.3）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

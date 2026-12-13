@@ -107,16 +107,11 @@ void Async_DebugHook(uint32_t event, uint32_t a, uint32_t b);
 /** 当前任务 TCB（挂起内联函数使用）。 */
 AsyncTcb *AsyncScheduler_Current(void);
 
-void AsyncScheduler_RunLoop(void) __attribute__((noreturn));
 void AsyncScheduler_YieldCurrent(void);
 void AsyncScheduler_BlockCurrent(void);
-void AsyncScheduler_TaskExit(void) __attribute__((noreturn));
-AsyncTcb *AsyncScheduler_NextRunnable(void);
-AsyncTcb *AsyncScheduler_PickNext(void);
 void AsyncContext_SwitchTo(AsyncTcb *next) __attribute__((noreturn));
 
 /** 把任务插回运行队列（任务上下文；唤醒/超时使用）。 */
-void AsyncScheduler_ReadyTask(AsyncTcb *tcb);
 
 /** 中断安全：把唤醒事件推入唤醒环；返回 false 表示环满（已置 overflow）。 */
 bool AsyncScheduler_PushWakeFromIsr(AsyncWaitable *waitable, uint32_t epoch);
@@ -125,10 +120,8 @@ bool AsyncScheduler_PushWakeFromIsr(AsyncWaitable *waitable, uint32_t epoch);
 void AsyncScheduler_WakeWaitable(AsyncWaitable *waitable, uint32_t epoch);
 
 /** 任务上下文：消费中断唤醒环，必要时扫描等待链表兜底。 */
-void AsyncScheduler_DrainWakeQueue(void);
 
 /** 处理已到期软件定时器。 */
-void AsyncScheduler_HandleExpired(void);
 
 /** 时间：tick 中断处理 / 时间基准状态。 */
 void AsyncTime_TickHandler(void);
@@ -136,7 +129,5 @@ bool Async_TimebaseRegistered(void);
 
 /* ---------------- 协程帧管理 ---------------- */
 
-AsyncReg AsyncCoroutine_EnterHelper(AsyncCoroutineScope *scope, AsyncReg sp);
-void AsyncCoroutine_ExitHelper(AsyncCoroutineScope *scope);
 
 #endif /* ASYNC_INTERNAL_H */

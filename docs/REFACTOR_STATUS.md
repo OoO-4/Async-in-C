@@ -301,3 +301,15 @@ powershell -File tests\compile\matrix.ps1
       新增 64/480 MHz 参数（HSI PLL 480，HCLK 240，TIM2 60MHz 计数）。
 - [x] 真机测试：Async/FreeRTOS 64+480、DTCM/跳板全部 PASS；CFSR=0。
 - [x] examples/RESULT/README/TOOLS/VERIFY 更新；完整测试记录见 docs/VERIFY_v0.2.2.md。
+
+## 2026-12-14 00:00–01:00（v0.2.3：RAM 水位线、Flash 运行、内部符号清理）
+
+- [x] 新增 `examples/bench/h750_ram`：heap 统计 + 共享栈 painting；
+      TASK_COUNT 1/2/4/8、TASK_DEPTH 1/2/4/8、TASK_SIZE 16/64/256/1024 差异测试。
+      TCB 32 B；size64 每 worker 192 B 分配；N=4 896 B；stack 160 B；
+      size1024 N=4 heap 4736 B、stack 1120 B；完整理论/实测见 docs/RAM_REPORT.md。
+- [x] 新增 `examples/bench/h750_flash`：内部 Flash 0x08000000 运行 counter/waiter/notifier，
+      magic FLAS、CFSR=0、yields=10、waiter/notify=1；自动备份/恢复原 Flash 并 verify。
+- [x] 清理内部符号：删除未用的 AsyncScheduler_StackBase、dead helper 声明；
+      scheduler 内部函数改 static；协程入口/出口内部函数改 __Async_ 前缀。
+- [x] 完整回归：host 219、GCC 35/35、Zig 30/30、QEMU 调度/时间戳、RAM/Flash 测试 PASS。

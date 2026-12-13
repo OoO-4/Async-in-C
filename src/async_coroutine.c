@@ -14,7 +14,7 @@
 
 /* ---------------- async：自动堆帧 ---------------- */
 
-AsyncReg Async_CoroutineEnterBody(AsyncCoroutineScope *scope, AsyncReg sp)
+AsyncReg ____Async_CoroutineEnterBody(AsyncCoroutineScope *scope, AsyncReg sp)
 {
     if (!scope || !async_kernel.stack_base || async_kernel.stack_base <= sp) {
         Async_Panic(ASYNC_ERR_STATE);
@@ -51,12 +51,12 @@ AsyncReg Async_CoroutineEnterBody(AsyncCoroutineScope *scope, AsyncReg sp)
     return scope->hp - scope->sp;
 }
 
-__attribute__((naked, used)) void Async_CoroutineEnter(AsyncCoroutineScope *scope __attribute__((unused)))
+__attribute__((naked, used)) void __Async_CoroutineEnter(AsyncCoroutineScope *scope __attribute__((unused)))
 {
     __asm__ volatile(".syntax unified\n\t"
                      "mov r1, sp\n\t"
                      "push {lr}\n\t"
-                     "bl Async_CoroutineEnterBody\n\t"
+                     "bl ____Async_CoroutineEnterBody\n\t"
                      "adds r7, r7, r0\n\t"
                      "ldr r0, [sp]\n\t"
                      "ldr r1, =async_kernel\n\t"
@@ -67,7 +67,7 @@ __attribute__((naked, used)) void Async_CoroutineEnter(AsyncCoroutineScope *scop
                          [sb] "i"(offsetof(AsyncKernel, stack_base)));
 }
 
-void Async_CoroutineExitBody(AsyncCoroutineScope *scope)
+void ____Async_CoroutineExitBody(AsyncCoroutineScope *scope)
 {
     /* 与入口对应的字拷贝/4 字展开。 */
     uint32_t *dst = (uint32_t *)scope->sp;
@@ -90,7 +90,7 @@ void Async_CoroutineExitBody(AsyncCoroutineScope *scope)
     scope->flags = 0;
 }
 
-__attribute__((naked, used)) void Async_CoroutineExit(AsyncCoroutineScope *scope __attribute__((unused)))
+__attribute__((naked, used)) void __Async_CoroutineExit(AsyncCoroutineScope *scope __attribute__((unused)))
 {
     __asm__ volatile(".syntax unified\n\t"
                      "ldr r1, [r0, %[sp]]\n\t"
@@ -98,7 +98,7 @@ __attribute__((naked, used)) void Async_CoroutineExit(AsyncCoroutineScope *scope
                      "ldr r2, [r0, %[hp]]\n\t"
                      "subs r2, r1, r2\n\t"
                      "add r7, r7, r2\n\t"
-                     "b Async_CoroutineExitBody\n\t"
+                     "b ____Async_CoroutineExitBody\n\t"
                      ".ltorg\n\t" ::
                          [sp] "i"(offsetof(AsyncCoroutineScope, sp)),
                      [hp] "i"(offsetof(AsyncCoroutineScope, hp)));
@@ -106,7 +106,7 @@ __attribute__((naked, used)) void Async_CoroutineExit(AsyncCoroutineScope *scope
 
 /* ---------------- asyncFast：共享栈，不迁移，LIFO ---------------- */
 
-void Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp)
+void ______Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp)
 {
     if (!scope || async_kernel.stack_base < sp) {
         Async_Panic(ASYNC_ERR_STATE);
@@ -122,19 +122,19 @@ void Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp)
     async_kernel.running->fast = scope;
 }
 
-__attribute__((naked, used)) void Async_CoroutineEnterFast(AsyncCoroutineScope *scope __attribute__((unused)))
+__attribute__((naked, used)) void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope __attribute__((unused)))
 {
     __asm__ volatile(".syntax unified\n\t"
                      "mov r1, sp\n\t"
                      "push {lr}\n\t"
-                     "bl Async_CoroutineEnterFastBody\n\t"
+                     "bl ______Async_CoroutineEnterFastBody\n\t"
                      "ldr r0, [sp]\n\t"
                      "add sp, sp, #4\n\t"
                      "bx r0\n\t"
                      ".ltorg\n\t");
 }
 
-void Async_CoroutineExitFast(AsyncCoroutineScope *scope)
+void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope)
 {
     if (async_kernel.fast_top != scope) {
         /* 违反 LIFO：继续运行会覆盖更内层 fast 任务的栈帧，直接报错。 */

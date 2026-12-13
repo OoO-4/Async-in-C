@@ -38,12 +38,12 @@ typedef struct AsyncCoroutineScope {
 #define ASYNC_SCOPE_FREE 0x02u
 
 /** @brief 内部：async 入口/出口（由 async 宏调用）。 */
-void Async_CoroutineEnter(AsyncCoroutineScope *scope);
-void Async_CoroutineExit(AsyncCoroutineScope *scope);
+void __Async_CoroutineEnter(AsyncCoroutineScope *scope);
+void __Async_CoroutineExit(AsyncCoroutineScope *scope);
 
 /** @brief 内部：asyncFast 入口/出口（由 asyncFast 宏调用）。 */
-void Async_CoroutineEnterFast(AsyncCoroutineScope *scope);
-void Async_CoroutineExitFast(AsyncCoroutineScope *scope);
+void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope);
+void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope);
 
 /** @brief 兼容旧接口：迁移让出等价于普通 Async_Yield（只能用于任务函数体内）。 */
 #define Async_YieldMigrate() Async_Yield()
@@ -53,14 +53,14 @@ void Async_CoroutineExitFast(AsyncCoroutineScope *scope);
 #define async(Ret, Name, Params)                                                        \
     Ret Name Params                                                                     \
     {                                                                                   \
-        AsyncCoroutineScope __async_scope __attribute__((cleanup(Async_CoroutineExit), unused)); \
-        Async_CoroutineEnter(&__async_scope);
+        AsyncCoroutineScope __async_scope __attribute__((cleanup(__Async_CoroutineExit), unused)); \
+        __Async_CoroutineEnter(&__async_scope);
 
 #define asyncFast(Ret, Name, Params)                                                    \
     Ret Name Params                                                                     \
     {                                                                                   \
-        AsyncCoroutineScope __async_fast_scope __attribute__((cleanup(Async_CoroutineExitFast), unused)); \
-        Async_CoroutineEnterFast(&__async_fast_scope);
+        AsyncCoroutineScope __async_fast_scope __attribute__((cleanup(____Async_CoroutineExitFast), unused)); \
+        ____Async_CoroutineEnterFast(&__async_fast_scope);
 
 #define async_end }
 
