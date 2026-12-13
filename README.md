@@ -16,7 +16,7 @@
 | 挂起点 | ✅ 头文件强制内联，保存协程自身 FP/PC/SP |
 | 等待/通知 | ✅ 条件回调整型 index；ISR 只推无锁唤醒环，任务上下文处理 |
 | 软件定时器 | ✅ host 单测 + QEMU 超时/组合等待运行验证 |
-| 系统时钟 | ✅ 无锁三域多读无回退；无分支记录；QEMU 约 4892 万读 0 回退 |
+| 系统时钟 | ✅ 无锁三域多读无回退；无分支记录；QEMU 约 4400 万读 0 回退（随宿主负载波动） |
 | 编译器 | ✅ GCC 完整运行验证；Zig/clang **仅编译矩阵**，`async` 帧迁移运行路径不支持 |
 | 真机测试 | ✅ STM32H750 Async/FreeRTOS 同逻辑、Cache 开/关、RAM/ROM 对比 |
 | CI/静态分析 | ⬜ 未接入 |
@@ -146,7 +146,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | GCC 编译矩阵 | `powershell -File tests\compile\matrix-gcc.ps1` | 35/35 |
 | Zig/clang 编译矩阵 | `powershell -File tests\compile\matrix.ps1` | 30/30（仅编译） |
 | QEMU 调度/等待运行（GCC） | `.\tests\qemu\an385_lib\run.ps1` | **PASS**：Yield 并发、Notify、超时、组合等待、静态 TCB、`async` 帧迁移、`asyncFast` 嵌套 LIFO、DebugInfo |
-| QEMU 时间戳竞争 | `.\tests\qemu\an385_time\run.ps1` | PASS：约 4892 万次读取，0 回退 |
+| QEMU 时间戳竞争 | `.\tests\qemu\an385_time\run.ps1` | PASS：约 4400 万次读取，0 回退 |
 | QEMU 板级骨架 | `.\tests\qemu\an385\run.ps1` | PASS |
 | 真机（STM32H750）Async | `.\examples\bench\h750\run.ps1` | PASS：Cache 开/关、四类等待、时间戳 |
 | 真机（STM32H750）FreeRTOS 同逻辑 | `.\examples\bench\freertos_h750\run.ps1` | PASS：同四类等待 |
@@ -205,7 +205,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 读取**不使用关中断**：固定顺序读 `low_first → counter → low_second → high`；
 两次低字相同则用硬件小数得到精确时间，不同则退化为最新 tick 起点（误差 <1ms，不回退）。
 `Async_Now()` 边界最多重读 4 次，耗尽时返回安全下界并计入 `fallbacks`；
-`Async_TimeRecord()` 为无分支、无循环记录函数。QEMU 约 4892 万次读取，`rollbacks=0`。
+`Async_TimeRecord()` 为无分支、无循环记录函数。QEMU 约 4400 万次读取，`rollbacks=0`。
 
 ## 8. 已知限制（重要）
 

@@ -17,7 +17,7 @@ English | [简体中文](README.md)
 | Suspension points | ✅ forced-inline header macros save the coroutine's own FP/PC/SP |
 | Wait/notify | ✅ integer-index condition callbacks; ISR only pushes a lock-free wake ring |
 | Software timers | ✅ host tests + QEMU timeout/combined-wait runtime tests |
-| System clock | ✅ lock-free 3-domain multi-read, no rollback; ~48.9M reads on QEMU with 0 rollbacks |
+| System clock | ✅ lock-free 3-domain multi-read, no rollback; ~44M reads on QEMU with 0 rollbacks (host-load dependent) |
 | Compilers | ✅ GCC fully runtime-verified; Zig/clang compile-only — the `async` frame-migration runtime path is unsupported |
 | Hardware tests | ✅ STM32H750 Async vs FreeRTOS same logic, cache on/off, RAM/ROM |
 | CI/static analysis | ⬜ not yet |
@@ -123,7 +123,7 @@ will be overwritten while suspended.
 | GCC compile matrix | `tests\compile\matrix-gcc.ps1` | 35/35 |
 | Zig/clang compile matrix | `tests\compile\matrix.ps1` | 30/30 (compile-only) |
 | QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify, timeout, combined wait, static TCB, async frame migration, nested `asyncFast` LIFO, debug info |
-| QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~48.9M reads, 0 rollbacks |
+| QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~44M reads, 0 rollbacks |
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
 | HW Async (STM32H750) | `examples\bench\h750\run.ps1` | PASS: cache on/off, four wait classes, timestamp |
 | HW FreeRTOS same logic | `examples\bench\freertos_h750\run.ps1` | PASS: same four wait classes |
