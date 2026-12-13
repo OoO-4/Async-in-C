@@ -11,6 +11,7 @@
  *  - 条件等待唤醒（Subject/Notify）
  *  - 延时等待（Async_WaitFor 2ms）
  *  - 组合等待（条件 Notify + 10ms 超时，通知方延时 1ms）
+ *  - async 自动堆帧：入口/出口（malloc+精确拷贝+free）的单次平均周期
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -40,6 +41,7 @@ typedef struct {
     volatile uint32_t retries;
     volatile uint32_t fallbacks;
     volatile uint32_t ldr_at_start;
+    volatile uint32_t frame_cycles[2]; /* async 入口+出口平均周期 */
 } BenchResult;
 
 volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4)));
@@ -292,11 +294,30 @@ async(void, measure_combined, (uint32_t *out))
 }
 async_end
 
+static volatile uint32_t g_frame_sink;
+
+async(void, frame_probe, (void))
+{
+    ++g_frame_sink;
+}
+async_end
+
+async(void, measure_frame, (uint32_t *out))
+{
+    uint32_t c0 = dwt_now();
+    for (uint32_t i = 0; i < 200u; ++i) {
+        frame_probe();
+    }
+    *out = (dwt_now() - c0) / 200u;
+}
+async_end
+
 static void measure_pass(uint32_t pass)
 {
     (void)Async_TaskCreate(peer_yield);
     g_peer_stop = 0;
     measure_now_cycles(&g_result.now_min[pass], &g_result.now_avg[pass]);
+    measure_frame(&g_result.frame_cycles[pass]);
 
     measure_yield(&g_result.yield_cycles[pass]);
     measure_notify(&g_result.notify_cycles[pass]);

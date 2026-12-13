@@ -97,7 +97,7 @@ finally {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 }
 
-$match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu=(\d+) isr_min=(\d+) isr_max=(\d+) now_min0=(\d+) now_min1=(\d+) now_avg0=(\d+) now_avg1=(\d+) yield0=(\d+) yield1=(\d+) notify0=(\d+) notify1=(\d+) timeout0=(\d+) timeout1=(\d+) combo0=(\d+) combo1=(\d+) cc0=([0-9a-fA-F]+) cc1=([0-9a-fA-F]+) ticks=(\d+) reads=(\d+) rollbacks=(\d+) max_back=(\d+) retries=(\d+) fallbacks=(\d+) orig_pc=([0-9a-fA-F]+)')
+$match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu=(\d+) isr_min=(\d+) isr_max=(\d+) now_min0=(\d+) now_min1=(\d+) now_avg0=(\d+) now_avg1=(\d+) yield0=(\d+) yield1=(\d+) notify0=(\d+) notify1=(\d+) timeout0=(\d+) timeout1=(\d+) combo0=(\d+) combo1=(\d+) cc0=([0-9a-fA-F]+) cc1=([0-9a-fA-F]+) ticks=(\d+) reads=(\d+) rollbacks=(\d+) max_back=(\d+) retries=(\d+) fallbacks=(\d+) orig_pc=([0-9a-fA-F]+) frame0=(\d+) frame1=(\d+)')
 if (-not $match.Success) { Stop-Run 'could not parse RES line from GDB output' 1 }
 
 function Num([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
@@ -129,6 +129,8 @@ $r = @{
     retries = Num 24
     fallbacks = Num 25
     orig_pc = HexVal 26
+    frame0 = Num 27
+    frame1 = Num 28
 }
 $cc0 = [Convert]::ToUInt32($r.cc0, 16)
 $cc1 = [Convert]::ToUInt32($r.cc1, 16)
@@ -156,6 +158,7 @@ $lines = @(
     ('  条件等待（Notify 唤醒）       | ' + (($r.notify0.ToString() + ' (' + (Us $r.notify0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.notify1.ToString() + ' (' + (Us $r.notify1 $r.cpu_khz) + 'us)').PadRight(20))),
     ('  延时等待（2ms）               | ' + (($r.timeout0.ToString() + ' (' + (Us $r.timeout0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.timeout1.ToString() + ' (' + (Us $r.timeout1 $r.cpu_khz) + 'us)').PadRight(20))),
     ('  组合等待（1ms 通知/10ms 超时）| ' + (($r.combo0.ToString() + ' (' + (Us $r.combo0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.combo1.ToString() + ' (' + (Us $r.combo1 $r.cpu_khz) + 'us)').PadRight(20))),
+    ('  async 入口+出口（每调用）     | ' + (($r.frame0.ToString() + ' (' + (Us $r.frame0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.frame1.ToString() + ' (' + (Us $r.frame1 $r.cpu_khz) + 'us)').PadRight(20))),
     '',
     ('  monotonic reads      : ' + $r.reads + '  rollbacks=' + $r.rollbacks + '  max_back_lsb=' + $r.max_back),
     ('  timestamp retries    : ' + $r.retries + '   fallbacks=' + $r.fallbacks),

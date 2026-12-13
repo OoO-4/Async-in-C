@@ -33,9 +33,18 @@ AsyncReg Async_CoroutineEnterBody(AsyncCoroutineScope *scope, AsyncReg sp)
 #else
     Async_Panic(ASYNC_ERR_NOMEM);
 #endif
-    const uint8_t *src = (const uint8_t *)scope->sp;
-    uint8_t *dst = (uint8_t *)scope->hp;
-    for (size_t i = 0; i < scope->size; ++i) {
+    /* 帧大小已按 4 字节对齐：按字拷贝并 4 字展开，减少入口迁移开销。 */
+    const uint32_t *src = (const uint32_t *)scope->sp;
+    uint32_t *dst = (uint32_t *)scope->hp;
+    size_t n = scope->size / sizeof(uint32_t);
+    size_t i = 0;
+    for (; i + 4u <= n; i += 4u) {
+        dst[i + 0u] = src[i + 0u];
+        dst[i + 1u] = src[i + 1u];
+        dst[i + 2u] = src[i + 2u];
+        dst[i + 3u] = src[i + 3u];
+    }
+    for (; i < n; ++i) {
         dst[i] = src[i];
     }
     AsyncPort_CompilerBarrier();
@@ -60,9 +69,18 @@ __attribute__((naked, used)) void Async_CoroutineEnter(AsyncCoroutineScope *scop
 
 void Async_CoroutineExitBody(AsyncCoroutineScope *scope)
 {
-    uint8_t *dst = (uint8_t *)scope->sp;
-    const uint8_t *src = (const uint8_t *)scope->hp;
-    for (size_t i = 0; i < scope->size; ++i) {
+    /* 与入口对应的字拷贝/4 字展开。 */
+    uint32_t *dst = (uint32_t *)scope->sp;
+    const uint32_t *src = (const uint32_t *)scope->hp;
+    size_t n = scope->size / sizeof(uint32_t);
+    size_t i = 0;
+    for (; i + 4u <= n; i += 4u) {
+        dst[i + 0u] = src[i + 0u];
+        dst[i + 1u] = src[i + 1u];
+        dst[i + 2u] = src[i + 2u];
+        dst[i + 3u] = src[i + 3u];
+    }
+    for (; i < n; ++i) {
         dst[i] = src[i];
     }
 #if ASYNC_ENABLE_HEAP
