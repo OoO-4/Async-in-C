@@ -1,6 +1,6 @@
 ﻿/**
  * @file lib_main.c
- * @brief v2 库运行级测试（QEMU MPS2-AN385，arm-none-eabi-gcc）。
+ * @brief v2.3 库运行级测试（QEMU MPS2-AN385，arm-none-eabi-gcc；async 帧迁移需 GCC）。
  *
  * 覆盖：
  *  1. 调度器启动、堆/静态 TCB 创建、任务自然退出
@@ -9,8 +9,9 @@
  *  4. 纯超时等待（条件恒假）
  *  5. 组合等待（条件 + 超时）
  *  6. asyncFast 栈帧协程
- *  7. 多次等待后的帧迁移任务
- *  8. Async_GetDebugInfo / 时间戳诊断
+ *  7. asyncFast 嵌套 LIFO（inner 存活时 outer 必须暂缓）
+ *  8. 多次等待后的自动堆帧迁移任务
+ *  9. Async_GetDebugInfo / 时间戳诊断
  *
  * 说明：挂起点通过 async_inline.h 强制内联，保存的是协程函数自身的 FP/PC；
  * 本测试使用 SysTick 1ms tick 驱动延迟等待。
@@ -264,9 +265,39 @@ static void task_static(void)
     ++g_static_runs;
 }
 
+/* asyncFast LIFO 嵌套：outer 创建 inner 后 Yield；调度器在 inner 存活期间
+ * 必须暂缓 outer（共享栈不能覆盖），inner 退出后 outer 才能恢复。 */
+static volatile uint32_t g_fast_outer_started;
+static volatile uint32_t g_fast_outer_done;
+static volatile uint32_t g_fast_outer_after;
+static volatile uint32_t g_fast_inner_started;
+static volatile uint32_t g_fast_inner_done;
+static volatile uint32_t g_fast_inner_yields;
+
+asyncFast(void, task_fast_inner, (void))
+{
+    g_fast_inner_started = 1;
+    for (uint32_t i = 0; i < 3u; ++i) {
+        ++g_fast_inner_yields;
+        Async_Yield();
+    }
+    g_fast_inner_done = 1;
+}
+async_end
+
+asyncFast(void, task_fast_outer, (void))
+{
+    g_fast_outer_started = 1;
+    (void)Async_TaskCreate(task_fast_inner);
+    Async_Yield();
+    g_fast_outer_after = g_fast_inner_done;
+    g_fast_outer_done = 1;
+}
+async_end
+
 static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
-static uintptr_t g_static_stack[ASYNC_TASK_STACK_SIZE / sizeof(uintptr_t)];
+
 
 async(void, runner, (void))
 {
@@ -316,11 +347,20 @@ async(void, runner, (void))
     check(g_fast_runs == 1, "asyncFast ran", g_fast_runs);
 
     /* 6) 静态 TCB 任务 */
-    check(Async_TaskCreateStatic(&g_static_storage, g_static_stack, sizeof(g_static_stack), task_static) == ASYNC_OK, "create static", 1);
+    check(Async_TaskCreateStatic(&g_static_storage, task_static) == ASYNC_OK, "create static", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_static_runs == 1, "static TCB ran", g_static_runs);
 
-    /* 7) 多次超时等待（帧迁移） */
+    /* 7) asyncFast 嵌套 LIFO：inner 未退出前 outer 不得恢复 */
+    check(Async_TaskCreate(task_fast_outer) == ASYNC_OK, "create fast outer", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(10));
+    check(g_fast_outer_started == 1, "fast outer started", g_fast_outer_started);
+    check(g_fast_inner_started == 1 && g_fast_inner_yields == 3 && g_fast_inner_done == 1,
+          "fast inner completed", g_fast_inner_yields);
+    check(g_fast_outer_done == 1 && g_fast_outer_after == 1,
+          "fast LIFO outer resumed after inner", g_fast_outer_after);
+
+    /* 8) 多次超时等待（帧迁移） */
     st = Async_WaitInstall(&g_wait_migrate, cond_never, 0, NULL, 0);
     check(st == ASYNC_OK, "install migrate wait", (uint32_t)st);
     check(Async_TaskCreate(task_migrate) == ASYNC_OK, "create migrate task", 1);

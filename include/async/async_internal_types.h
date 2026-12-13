@@ -18,13 +18,11 @@ struct AsyncTcb {
     AsyncTcb *prev;      /**< 运行/等待链表前驱 */
     AsyncReg frame;      /**< 帧指针（r7），挂起时保存 */
     void *pc;            /**< 恢复地址（带 Thumb 位） */
-    AsyncReg sp;         /**< 恢复时的栈指针（0=新任务，沿用当前 SP） */
+    AsyncReg sp;         /**< 恢复时的栈指针：async 由调度器设为共享栈边界；
+                              asyncFast 为挂起/入口时的共享栈位置 */
     AsyncTaskFn fn;      /**< 任务函数 */
-    AsyncReg stack_base; /**< 栈帧协程进入时的栈基准 */
-    size_t frame_size;   /**< 栈帧协程迁移段大小 */
+    AsyncCoroutineScope *fast; /**< 非 NULL：该任务当前位于 asyncFast 作用域 */
     uint8_t heap;        /**< 1=堆 TCB（结束需释放） */
-    void *stack_mem;     /**< 私有栈基址（堆任务退出时释放；静态任务为 NULL） */
-    size_t stack_size;   /**< 私有栈大小（字节） */
 };
 
 /** 软件定时器节点（内嵌在 Waitable 中，随等待对象持久化）。 */

@@ -241,8 +241,10 @@ static void measure_now_cycles(volatile uint32_t *out_min, volatile uint32_t *ou
     *out_avg = sum / n;
 }
 
-/* 两任务 ping-pong Yield：总周期 / (2*N) = 单次切换平均周期 */
-static uint32_t measure_yield(uint32_t *out_min)
+/* 两任务 ping-pong Yield：总周期 / (2*N) = 单次切换平均周期。
+ * 含挂起的函数本身也必须是 async：入口会把它的整段调用帧自动迁移到堆，
+ * 这样挂起期间其局部变量/返回地址不会留在共享栈上。 */
+async(void, measure_yield, (uint32_t *out))
 {
     g_peer_stop = 0;
     uint32_t c0 = dwt_now();
@@ -251,41 +253,44 @@ static uint32_t measure_yield(uint32_t *out_min)
     }
     uint32_t total = dwt_now() - c0;
     g_peer_stop = 1;
-    Async_WaitFor(&g_wait_timeout, Async_Ms(1)); /* 让 peer 退出 */
-    (void)out_min;
-    return total / (2u * YIELD_N);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    *out = total / (2u * YIELD_N);
 }
+async_end
 
-static uint32_t measure_notify(void)
+async(void, measure_notify, (uint32_t *out))
 {
     if (Async_TaskCreate(notifier_once) != ASYNC_OK) {
-        return 0;
+        *out = 0;
+        return;
     }
     uint32_t c0 = dwt_now();
     Async_Wait(&g_wait_notify);
-    uint32_t dt = dwt_now() - c0;
+    *out = dwt_now() - c0;
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
-    return dt;
 }
+async_end
 
-static uint32_t measure_timeout(void)
+async(void, measure_timeout, (uint32_t *out))
 {
     uint32_t c0 = dwt_now();
     Async_WaitFor(&g_wait_timeout, Async_Ms(2));
-    return dwt_now() - c0;
+    *out = dwt_now() - c0;
 }
+async_end
 
-static uint32_t measure_combined(void)
+async(void, measure_combined, (uint32_t *out))
 {
     if (Async_TaskCreate(notifier_delayed) != ASYNC_OK) {
-        return 0;
+        *out = 0;
+        return;
     }
     uint32_t c0 = dwt_now();
     Async_WaitAt(&g_wait_combo, Async_Now() + Async_Ms(10));
-    uint32_t dt = dwt_now() - c0;
+    *out = dwt_now() - c0;
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
-    return dt;
 }
+async_end
 
 static void measure_pass(uint32_t pass)
 {
@@ -293,10 +298,10 @@ static void measure_pass(uint32_t pass)
     g_peer_stop = 0;
     measure_now_cycles(&g_result.now_min[pass], &g_result.now_avg[pass]);
 
-    g_result.yield_cycles[pass] = measure_yield(NULL);
-    g_result.notify_cycles[pass] = measure_notify();
-    g_result.timeout_cycles[pass] = measure_timeout();
-    g_result.combined_cycles[pass] = measure_combined();
+    measure_yield(&g_result.yield_cycles[pass]);
+    measure_notify(&g_result.notify_cycles[pass]);
+    measure_timeout(&g_result.timeout_cycles[pass]);
+    measure_combined(&g_result.combined_cycles[pass]);
 
     g_result.cache_ctrl[pass] = SCB->CCR;
 

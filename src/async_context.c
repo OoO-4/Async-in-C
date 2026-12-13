@@ -2,7 +2,8 @@
  * @file async_context.c
  * @brief 上下文切换的 Thumb 汇编（Thumb-1 / Thumb-2 通用写法）。
  *
- * v2.2：每个任务有私有栈，切换时恢复 SP/FP/PC 即可；不迁移栈帧。
+ * v2.3：SP 由调度器按模型选择（async 用共享栈边界；asyncFast 用保存的共享栈位置；
+ * 系统任务用自身快照），恢复 FP/PC 后继续执行；不复制栈帧。
  */
 #include "async/async.h"
 #include "async_internal.h"

@@ -234,3 +234,34 @@ powershell -File tests\compile\matrix.ps1
 - [x] 全量回归：host 219、GCC 35/35、Zig 30/30、QEMU GCC PASS、QEMU Zig PASS、
       QEMU 时间戳 4892 万读 0 回退、板级骨架 PASS。
 - [x] 内核审计：src 与 include 无 IrqSave/关中断/ldrex/strex/__atomic；内核只用编译器屏障。
+
+## 2026-12-13 21:00–21:30（v2.3：恢复自动按需堆帧 + asyncFast 共享栈 LIFO）
+
+目标（用户确认）：async 自动按需分配栈帧；保留 asyncFast 非迁移共享栈实现（按原 v1 采用 LIFO）；
+移除 v2.2 每任务固定私有栈，以提高数据密度、内存/缓存利用并减少过大/过小分配。
+
+**已完成**
+- [x] `AsyncTcb` 精简（next/prev/frame/pc/sp/fn/fast/heap）；`AsyncTcbStorage` 仍为 12 字。
+- [x] `async` 宏恢复 v1 入口/退出机制：
+      `Async_CoroutineEnter` 按 `stack_base - sp` 实际帧大小 malloc + 拷贝，SP 回到共享栈边界；
+      `Async_CoroutineExit` 把堆帧拷回原栈位置、free、恢复 FP/SP。
+- [x] `asyncFast` 宏恢复共享栈非迁移入口/出口；入口记录并下移栈边界，退出恢复。
+- [x] 严格 LIFO：内核 `fast_top` 链 + 调度器暂缓非栈顶 fast 任务；退出校验 `fast_top`。
+- [x] 调度器切换 SP 规则：async/新任务使用当前共享栈边界；fast 使用保存的挂起 SP；
+      系统任务使用自身快照。上下文切换不再假设每任务私有栈。
+- [x] API：`Async_TaskCreateStatic(AsyncTcbStorage*, fn)`（移除 stack 参数）；删除
+      `ASYNC_TASK_STACK_SIZE`/`ASYNC_ASYNC_STACK_MARGIN`；`AsyncTcbStorage` 仍兼容。
+- [x] 挂起宏仍强制内联；普通函数含挂起不安全，基准测量函数已改为 `async` 嵌套。
+- [x] QEMU 测试新增 asyncFast 嵌套 LIFO 用例；GCC 运行测试 PASS（全部旧用例 + LIFO）。
+- [x] 真机重跑 Async H750 基准 PASS：Cache 关/开 = Yield 233/68、Notify 2621/1003、
+      WaitFor(2ms) 188975/190953、组合 127013/127665、Async_Now 159/162 & 62/66。
+- [x] RAM/ROM 更新：Async `.text 5272 / data 4 / bss 17280`（合计 22556），FreeRTOS 22940。
+- [x] 删除 clang/Zig 运行测试脚本：v2.3 async 帧迁移依赖 r7 局部变量寻址，clang/Zig 仅编译，
+      README/TOOLS 明确说明。
+- [x] 回归：host 219、GCC 35/35、Zig 30/30、QEMU lib PASS、QEMU time 约 4382 万读 0 回退、
+      QEMU harness PASS。
+
+**注意/限制**
+- `async` 每次函数入口/退出一次 malloc/free + 帧拷贝；高频嵌套 async 需评估。
+- `asyncFast` LIFO 是共享栈的固有限制；内层 fast 存活时外层被暂缓。
+- `async` 运行路径仅 GCC 验证；Zig/clang 帧迁移不支持（编译矩阵仍通过）。

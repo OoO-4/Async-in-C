@@ -105,22 +105,24 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | **L2 GCC 编译矩阵** | `powershell -File tests\compile\matrix-gcc.ps1` | 7 个源文件 × 5 内核（M0/M0+/M3/M4/M7） | ✅ 35/35（arm-none-eabi-gcc 12.3.1） |
 | **L2 Zig/clang 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核 | ✅ 30/30 |
 | **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路 | ✅ PASS |
-| **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、asyncFast、静态 TCB、迁移任务、DebugInfo | ✅ PASS |
-| **QEMU 调度/等待运行（Zig/clang）** | `.\tests\qemu\an385_lib\run-zig.ps1` | 同一测试逻辑，clang 代码生成（验证挂起路径不依赖编译器局部变量寻址） | ✅ PASS |
-| **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4900 万读，0 回退） |
+| **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、静态 TCB、`async` 帧迁移、`asyncFast` 嵌套 LIFO、DebugInfo | ✅ PASS |
+| **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4400 万读，0 回退） |
 | **L3 真机 DWT/耗时/占用** | `.\examples\bench\h750\run.ps1` / `.\examples\bench\freertos_h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待、FreeRTOS 同逻辑对比 | ✅ 实测完成（§13.2） |
 | **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 实测通过（§8） |
 
-**v2.2 架构变更（重要）**
+**v2.3 架构变更（重要）**
 
-- 每任务私有栈：堆任务 `malloc(TCB+ASYNC_TASK_STACK_SIZE)`；静态任务用户提供栈；
-- 上下文切换只保存/恢复 SP/FP/PC（`AsyncContext_SwitchTo`）；
-- 挂起宏 `Async_Yield/Wait/WaitAt/WaitFor` 强制内联，恢复后先 `AsyncPort_ClobberRegisters()`
-  再读取任何局部变量（否则 clang 会把 waitable 保存在 r4-r11，而切换不保存这些寄存器）；
-- 因此挂起路径不再要求局部变量 r7 相对寻址：GCC 与 Zig/clang 的 QEMU 运行测试均通过；
+- **async**：入口按 `stack_base - sp` 的实际帧大小 `malloc` 精确堆帧并拷贝，SP 回到共享栈
+  边界；挂起只保存 FP/PC/SP；退出把帧拷回原栈位置、free 并恢复 FP/SP。
+  这样多个挂起任务各自持有精确大小的堆帧，不需要每任务固定栈。
+- **asyncFast**：不分配/不迁移；入口记录共享栈位置并下移边界，退出恢复；严格要求 **LIFO**。
+  调度器在 `AsyncScheduler_NextRunnable` 中暂缓 `fast != fast_top` 的任务，避免覆盖共享栈。
+- 挂起宏必须直接位于 `async`/`asyncFast` 函数体内（或调用链中的另一个 `async` 函数内）；
+  放普通函数里时普通函数帧不会被迁移，挂起后会被其他任务覆盖（基准中四个测量函数已因此
+  改为 `async`）。
 - 中断侧 Notify 只置 `pending` + 推无锁唤醒环；调度器/等待链表/定时器全部任务上下文操作。
 
-**运行级验证边界（重要）**：v2 的**挂起/帧迁移**路径要求编译器把协程局部变量按帧指针寻址。
+**运行级编译器边界（重要）**：`async` 帧迁移依赖编译器把协程局部变量按 r7 帧指针寻址。
 实测（`tests/compile/fp_probe.c`，见 §10）：
 
 | 编译器/选项 | 局部变量寻址 |
@@ -130,9 +132,10 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | Zig/clang `-Os/-O0 -fno-omit-frame-pointer`（含 `-Xclang -mframe-pointer=all`） | `[sp]` |
 
 因此：
-1. QEMU 调度运行测试只覆盖"任务体不挂起"的创建/派发/退出与系统恢复，**不等价于 `Async_Wait`/`Async_Yield` 挂起-恢复**
-   （挂起路径在 GCC 构建下仍可能在恢复时用到与 SP 相关的调用者帧，详见 §11 限制说明）；
-2. 跨挂起点、多任务并发的运行行为仍以真机/后续 v2.1（每协程独立栈 + 保存/恢复 SP）为准。
+1. **GCC**：完整 QEMU 运行测试通过（含 `async` 迁移、`asyncFast` LIFO）；
+2. **Zig/clang**：只能通过编译矩阵；`async` 帧迁移运行路径**不支持**（恢复后局部变量失效）。
+   未提供 Zig/clang 运行测试脚本，避免误报；
+3. `asyncFast` 不迁移帧，理论上编译可移植，但尚未做 clang/Zig 运行验证。
 
 ### 4.1 编译矩阵（Zig/clang）
 
@@ -360,10 +363,9 @@ RES magic=44575442 cfsr=00000000 cpu_khz=64000 now_min=242 now_avg=248 isr_min=1
   `-fno-omit-frame-pointer` 只是维护 r7 链（内核 `AsyncPort_ReadFP()` 依赖它），
   GCC 在此探针上恰好把局部变量放 r7，clang/Zig 无论 `-Os/-O0/-mframe-pointer=all` 都放 SP；
 - Zig 的 `cc` 直接传 `-mframe-pointer=all` 会报 unknown argument，必须 `-Xclang -mframe-pointer=all`（本机 Zig 0.14.0-dev）；
-- **v2.2 更新**：每任务已有私有栈，挂起宏保存/恢复 SP/FP/PC，恢复后先 clobber 再读局部变量，
-  因此**不再要求局部变量走 r7**；上表只说明"不能强制局部变量 r7 寻址"这一事实。
-  v2.2 已用 GCC 与 Zig/clang 分别构建并通过 QEMU 调度/等待运行测试（§13），
-  `-fno-omit-frame-pointer` 仅为维护挂起宏使用的 r7 帧链。
+- **v2.3 结论**：`async` 自动堆帧迁移**仍然依赖**局部变量/帧按 r7 寻址，因此 GCC 可运行，
+  Zig/clang 只能编译；`asyncFast` 不迁移帧，不受此条限制但尚未做 clang/Zig 运行验证。
+  `-fno-omit-frame-pointer` 对 `async` 是运行正确性的前提，不只是维护帧链。
 
 复现命令（PowerShell）：
 
@@ -433,17 +435,18 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 4. 结束后恢复 Flash 复位向量再 `detach`；
 5. 看时间戳问题先读 `Async_TimeGetStats()` 和 `async_kernel.time_seq`（奇数=ISR 更新中），再下断点看 `current_time`。
 
-v2.2：每任务私有栈 + 挂起宏保存 SP/FP/PC，GCC 与 Zig/clang 的 QEMU 运行测试均通过；无需帧迁移。
+v2.3：`async` 自动按需堆帧 + `asyncFast` 共享栈 LIFO；GCC QEMU 运行测试通过，Zig/clang 仅编译。
 上下文切换的调试可见性依赖 `Async_DebugHook` 与 `async_kernel` 字段，不是完整 RTOS 级 trace。
 
 
 ---
 
-## 13. v2.2 真机基准固件更新（2026-12-13）
+## 13. v2.3 真机基准固件更新（2026-12-13）
 
-`examples/bench/h750` 已改为验证 v2.2 调度器，而不是只测时间戳：
+`examples/bench/h750` 验证 v2.3 双模式调度器：
 
-- 每任务私有栈（固件内 64 KiB 堆），创建 bench/peer/notifier 任务；
+- `async` 自动按需堆帧（固件内 16 KiB 堆），创建 bench/peer/notifier 任务；
+- 含挂起的测量函数本身也是 `async`，入口自动迁移其整段调用帧；
 - 同一固件跑两遍：**Cache 关（复位默认）→ 打开 I/D-Cache**；
 - 每遍测：
   - `Async_Now()` min/avg 周期；
@@ -463,42 +466,41 @@ v2.2：每任务私有栈 + 挂起宏保存 SP/FP/PC，GCC 与 Zig/clang 的 QEM
 
 注意：
 - M7 的 `STRD/LDRD` 对 8 字节结构有对齐要求：`AsyncTimer`/`AsyncWaitable` 已加 `aligned(8)`；
-- `AsyncWait_Finish` 在恢复后**先 clobber 再读局部变量**，否则 clang 会把 waitable 指针保存在
-  不随切换保存的 r4-r11，导致 timer 指针变成代码地址；
-- `AsyncScheduler_YieldCurrent` 在"只剩自己"时先切回系统任务，否则定时器/等待队列会饿死。
+- `AsyncWait_Finish` 在恢复后**先 clobber 再读局部变量**，避免编译器把 waitable 留在未保存寄存器；
+- `AsyncScheduler_YieldCurrent` 在"只剩自己"时先切回系统任务，否则定时器/等待队列会饿死；
+- 含挂起的普通函数必须改为 `async`，否则其栈帧不会被自动迁移（基准最初因此挂死）。
 
-**帧指针约束更新**：v2.2 挂起路径不再依赖局部变量 r7 相对寻址，因为每个任务有独立栈，
-挂起宏保存 SP/FP/PC；`-fno-omit-frame-pointer` 仍需保留（挂起宏用 r7 保存协程帧）。
-§10 中关于 clang/Zig 的旧结论仅适用于 v2.1；v2.2 已用 Zig/clang 构建并跑通 QEMU 调度/等待测试。
+**编译器约束**：v2.3 `async` 迁移依赖 r7 相对局部变量寻址；GCC 运行验证通过，
+Zig/clang 只通过编译矩阵，运行路径明确不支持。`-fno-omit-frame-pointer` 必须保留。
 
 ### 13.1 RAM/ROM 同逻辑对比（2026-12-13，arm-none-eabi-size）
 
-统一条件：Cortex-M7、RAM 加载、heap 均 16 KiB、任务栈约 1 KiB、Cache 配置相同。
+统一条件：Cortex-M7、RAM 加载、heap 均 16 KiB（Async 的 async 帧在运行时按实际大小分配）、Cache 配置相同。
 
-| 项 | Async v2.2（`examples/bench/h750`） | FreeRTOS（`examples/bench/freertos_h750`） |
+| 项 | Async v2.3（`examples/bench/h750`） | FreeRTOS（`examples/bench/freertos_h750`） |
 | --- | --- | --- |
-| `.text` | 4876 B | 6160 B |
+| `.text` | 5272 B | 6160 B |
 | `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17288 B | 16768 B |
-| 合计 | 22168 B | 22940 B |
+| `.bss`（含 16 KiB heap） | 17280 B | 16768 B |
+| 合计 | 22556 B | 22940 B |
 
 说明：两者应用逻辑接近（Async 版额外含时间戳单调性统计）；FreeRTOS 版含 SysTick/FPU port 代码。
-该表是 ROM/RAM 量级对比，真机耗时仍需 ST-LINK 恢复后由两个 `run.ps1` 采集。
+该表是 ROM/RAM 量级对比；真机耗时已由两个 `run.ps1` 采集（§13.2）。
 
 
 ### 13.2 真机实测结果（STM32H750，HSI 64 MHz，DWT CYCCNT，RAM 加载）
 
-Async v2.2（`examples/bench/h750`）：
+Async v2.3（`examples/bench/h750`）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | I/D-Cache | off/off | on/on |
-| Async_Now min/avg | 152/155 | 63/65 |
+| Async_Now min/avg | 159/162 | 62/66 |
 | TIM2 ISR min/max | 44/154 | 44/154 |
-| 任务切换（每 Yield） | 181（2.8µs） | 60（0.9µs） |
-| 条件等待 Notify | 1257（19.6µs） | 529（8.3µs） |
-| WaitFor(2ms) | 191870（2998µs） | 191958（2999µs） |
-| 组合等待（1ms+10ms） | 128719（2011µs） | 128268（2004µs） |
+| 任务切换（每 Yield） | 233（3.6µs） | 68（1.1µs） |
+| 条件等待 Notify | 2621（41.0µs） | 1003（15.7µs） |
+| WaitFor(2ms) | 188975（2952.6µs） | 190953（2983.5µs） |
+| 组合等待（1ms+10ms） | 127013（1984.5µs） | 127665（1994.7µs） |
 
 FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap_4）：
 
@@ -511,8 +513,8 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 | 组合等待 | 63275（989µs） | 63693（995µs） |
 
 结论：
-- 上下文切换：Async 181/60 vs FreeRTOS 188/91 cycles；
-- 条件等待唤醒：Async 1257/529 vs FreeRTOS 3685/1848 cycles（Async 约少 3 倍）；
+- 上下文切换：Async 233/68 vs FreeRTOS 188/91 cycles；
+- 条件等待唤醒：Async 2621/1003 vs FreeRTOS 3685/1848 cycles（Async 约少 1.4~1.8 倍）；
 - 延时类等待：Async 使用 16.16 时间戳 + 1ms tick 判定，2ms 请求实测约 3ms、1ms 通知约 2ms
   （最多 +1 tick 量化）；FreeRTOS vTaskDelay 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
   这是超时语义差异，不是 CPU 执行开销；

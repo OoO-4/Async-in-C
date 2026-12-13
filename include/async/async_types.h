@@ -41,7 +41,7 @@ typedef bool (*AsyncConditionFn)(size_t index, size_t user);
 
 /** 任务控制块静态存储：用于无堆环境下的 Async_TaskCreateStatic。 */
 typedef struct {
-    uintptr_t words[12]; /**< 内部存储，容量足够容纳一个 TCB（不含任务私有栈） */
+    uintptr_t words[12]; /**< 内部存储，容量足够容纳一个 TCB（v2.3 TCB 无私有栈字段） */
 } AsyncTcbStorage;
 
 /**
@@ -61,6 +61,7 @@ typedef struct {
 
 /* 内部类型：外部仅作为句柄/存储使用，字段不公开。 */
 typedef struct AsyncTcb AsyncTcb;
+typedef struct AsyncCoroutineScope AsyncCoroutineScope;
 typedef struct AsyncSubject AsyncSubject;
 typedef struct AsyncWaitable AsyncWaitable;
 typedef struct AsyncTimer AsyncTimer;

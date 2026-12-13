@@ -66,7 +66,8 @@ typedef struct {
 
     /* 以下字段被 Thumb-1 汇编按 offsetof 访问，需保持在 124 字节以内。 */
     AsyncTcb *running;
-    AsyncReg stack_base; /* 异步帧迁移基准 */
+    AsyncReg stack_base; /* 共享栈边界：asyncFast 入口会下移，退出恢复 */
+    AsyncCoroutineScope *fast_top; /* 当前最内层 asyncFast 作用域（LIFO） */
     unsigned flags;      /* 协程入口/退出标志（ASYNC_FLAG_*） */
 
     volatile AsyncTime next_time;     /* 下一 tick 软件时钟（低字携带高字标记） */

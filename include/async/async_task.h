@@ -18,7 +18,7 @@
 void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
 
 /**
- * @brief 创建一个堆上 TCB 的任务（无固定栈，可跨任意函数挂起，见 async 宏）。
+ * @brief 创建一个堆上 TCB 的任务（无固定任务栈；async 入口自动分配堆帧）。
  * @param fn 任务函数
  * @retval ASYNC_OK / ASYNC_ERR_NOMEM / ASYNC_ERR_STATE
  * @note 仅任务上下文调用；需要 ASYNC_ENABLE_HEAP。
@@ -26,13 +26,12 @@ void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
 AsyncStatus Async_TaskCreate(AsyncTaskFn fn);
 
 /**
- * @brief 用调用者提供的静态 TCB 存储 + 私有栈创建任务（无堆分配）。\n * @param stack 任务私有栈（建议 8 字节对齐，大小 >= ASYNC_TASK_STACK_SIZE）\n * @param stack_bytes 栈大小（字节）
+ * @brief 用调用者提供的静态 TCB 存储创建任务（无堆 TCB；async 帧仍按需堆分配）。
  * @param storage 由调用者提供的 TCB 存储（生命周期必须覆盖任务存续期）
  * @param fn 任务函数
  * @retval ASYNC_OK / ASYNC_ERR_PARAM / ASYNC_ERR_CONTEXT
  */
-AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, void *stack, size_t stack_bytes,
-                                      AsyncTaskFn fn);
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn);
 
 /**
  * @brief 调度循环钩子（弱符号，应用可覆盖）。

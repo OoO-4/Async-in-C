@@ -1,11 +1,12 @@
 # Examples / test samples
 
-本目录放 v2.2 的可运行测试样例。真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash），
-结果写入 AXI SRAM 固定地址，由 GDB 读回；这样不会破坏板上原有固件。
+本目录放 v2.3 的可运行测试样例。真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash），
+结果写入 AXI SRAM 固定地址，由 GDB 读回；不会破坏板上原有固件。
 
 ## `bench/h750` — Async 库 DWT 基准
 
-- 每任务私有栈；三任务（bench/peer/notifier）；
+- `async` 自动按需堆帧（无每任务固定栈）；bench/peer/notifier 任务；
+- 含挂起的测量函数本身也是 `async`，入口自动迁移其整段调用帧；
 - 同一固件跑两遍：Cache 关 → 打开 I/D-Cache；
 - 测量：`Async_Now`、两任务 Yield 单次切换、条件等待（Notify）、2ms 延时等待、
   1ms 通知 + 10ms 组合等待、时间戳单调性；
@@ -27,28 +28,28 @@
 .\examples\bench\freertos_h750\run.ps1
 ```
 
-## 占用对比（同 heap 16 KiB、任务栈 1 KiB、Cortex-M7，`arm-none-eabi-size`）
+## 占用对比（RAM 加载 ELF，heap 16 KiB，Cortex-M7，`arm-none-eabi-size`）
 
-| 项 | Async v2.2 | FreeRTOS（同逻辑） |
+| 项 | Async v2.3 | FreeRTOS（同逻辑） |
 | --- | --- | --- |
-| `.text` | 4876 B | 6160 B |
+| `.text` | 5272 B | 6160 B |
 | `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 17288 B | 16768 B |
-| 合计 | 22168 B | 22940 B |
+| `.bss`（含 16 KiB heap） | 17280 B | 16768 B |
+| 合计 | 22556 B | 22940 B |
 
-说明：两者应用逻辑接近但不完全相同（Async 版含时间戳单调性统计）；该表用于量级对比，
-真机耗时数据待 ST-LINK 恢复后用 `run.ps1` 采集。
+说明：两者应用逻辑接近但不完全相同；Async 不再有每任务固定栈，`async` 的栈帧在运行时
+按实际大小从 heap 分配。
 
 ## 真机实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
-| 项目 | Async v2.2 Cache 关/开 | FreeRTOS Cache 关/开 |
+| 项目 | Async v2.3 Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 任务切换（每 Yield） | 181 / 60 cycles | 188 / 91 cycles |
-| 条件等待唤醒 | 1257 / 529 cycles | 3685 / 1848 cycles |
-| 延时等待 2ms | 191870 / 191958 cycles | 127914 / 127956 cycles |
-| 组合等待 1ms+10ms | 128719 / 128268 cycles | 63275 / 63693 cycles |
+| 任务切换（每 Yield） | 233 / 68 cycles | 188 / 91 cycles |
+| 条件等待唤醒 | 2621 / 1003 cycles | 3685 / 1848 cycles |
+| 延时等待 2ms | 188975 / 190953 cycles | 127914 / 127956 cycles |
+| 组合等待 1ms+10ms | 127013 / 127665 cycles | 63275 / 63693 cycles |
 
 > Async 的延时等待受 1ms tick 量化影响（2ms 请求实测约 3ms）；FreeRTOS vTaskDelay 按
 > 整数 tick 计数（2ms≈2ms）。该差异是超时语义，不是 CPU 开销。详见仓库根 README §6.2。
 
-`examples/STM32H750VBTX` 仍为 v1 示例，迁移到 v2 的工作将在后续提交中完成。
+`examples/STM32H750VBTX` 仍为 v1 示例；v2.3 测试样例以本目录 bench 为准。

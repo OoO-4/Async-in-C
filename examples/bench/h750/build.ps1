@@ -63,7 +63,7 @@ $sources += @(Get-ChildItem -Path (Join-Path $repoRoot 'src') -Filter '*.c' -Fil
 $sources += (Join-Path $repoRoot 'port\cortex-m\async_port_cm.c')
 
 $compileFlags = @(
-    '-mcpu=cortex-m7', '-mthumb', '-mfloat-abi=soft', '-DSTM32H750xx', '-DASYNC_TASK_STACK_SIZE=1024u',
+    '-mcpu=cortex-m7', '-mthumb', '-mfloat-abi=soft', '-DSTM32H750xx', 
     '-Os', '-g', '-ffreestanding', '-fno-omit-frame-pointer', '-std=gnu11',
     '-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections',
     '-I', (Join-Path $repoRoot 'include'),

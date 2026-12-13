@@ -1,91 +1,96 @@
-﻿# Async-in-C
+# Async-in-C
 
 English | [简体中文](README.md)
 
 > Write embedded async / multi-tasking code in **plain C synchronous style**:
-> **cooperative scheduling + on-demand private per-task stacks + force-inlined suspension points**,
-> targeting single-core Cortex-M (Thumb), with **no interrupt masking and no hardware atomics**
-> in the context-switch/synchronization paths.
+> **cooperative scheduling + automatic on-demand async heap frames + asyncFast shared-stack LIFO
+> + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
+> **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: experimental prototype (v0.2.0-dev, branch `refactor/v2.2`) — not production ready.**
-`main` keeps v1, `refactor/v2` keeps the previous v2, `legacy/` keeps v1 sources.
+**Status: experimental prototype (v0.2.0-dev.5, branch `refactor/v2.3`) — not production ready.**
+`main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
 | Area | Status |
 | --- | --- |
-| Cooperative scheduling / context switch | ✅ saves/restores SP, FP, PC; runtime-verified on QEMU M3 |
-| Private per-task stacks | ✅ heap tasks allocate on demand; static tasks provide their own stack |
-| Suspension points (Yield/Wait/WaitAt/WaitFor) | ✅ header macros force-inlined; save the coroutine's own FP/PC/SP |
-| Wait/notify (Subject + Waitable) | ✅ ISR only pushes to a lock-free wake ring; lists handled in task context |
+| `async` automatic on-demand frames | ✅ entry mallocs the exact current frame size, copies it to the heap; exit copies back and frees; no fixed per-task stack size |
+| `asyncFast` shared stack | ✅ no allocation/migration; strict LIFO; scheduler defers non-top fast tasks |
+| Suspension points | ✅ forced-inline header macros save the coroutine's own FP/PC/SP |
+| Wait/notify | ✅ integer-index condition callbacks; ISR only pushes a lock-free wake ring |
 | Software timers | ✅ host tests + QEMU timeout/combined-wait runtime tests |
-| System clock | ✅ lock-free 3-domain multi-read, branchless record, no rollback (49M reads on QEMU) |
-| Compilers | ✅ arm-none-eabi-gcc and Zig/clang both pass the QEMU runtime test |
-| HW performance / footprint / FreeRTOS comparison | ✅ measured on STM32H750 (cache on/off, four wait classes, RAM/ROM) |
-| Build/test | ✅ host, GCC/Zig matrices, four QEMU test suites; CI pending |
+| System clock | ✅ lock-free 3-domain multi-read, no rollback; ~48.9M reads on QEMU with 0 rollbacks |
+| Compilers | ✅ GCC fully runtime-verified; Zig/clang compile-only — the `async` frame-migration runtime path is unsupported |
+| Hardware tests | ✅ STM32H750 Async vs FreeRTOS same logic, cache on/off, RAM/ROM |
+| CI/static analysis | ⬜ not yet |
 
 ## 1. Design goals
 
-- **Cooperative scheduling**: switch only at explicit suspension points; no ISR context switches;
-- **On-demand private stacks**: heap tasks get a private stack (default 512 B, configurable);
-  static tasks provide one. No static per-task reservation, no cross-task stack sharing/migration;
-- **Synchronous syntax**: `Async_WaitFor(&w, Async_Ms(500))` looks blocking but saves SP/FP/PC and suspends;
-- **No interrupt masking / no hardware atomics**: ISR side only sets software flags/pushes to a lock-free
-  wake ring; run queue, wait list and timer queue are manipulated in task context only;
-- **Unified waiting**: condition/timeout/combined waits share waitables and software timers;
-- **Portable**: CPU/compiler specifics live in `port/`; no CMSIS/HAL dependency.
+- **Cooperative**: switch only at explicit suspension points; no ISR context switches.
+- **`async` = automatic on-demand heap frame**: at function entry, measure the actual current
+  stack frame (including the call chain), `malloc` exactly that size, copy it to the heap and
+  restore SP to the shared-stack boundary. Suspension saves only FP/PC/SP; the heap frame stays
+  valid. Exit copies the frame back, frees it and restores FP/SP. Multiple suspended `async`
+  functions each own their heap frame — no fixed per-task stack, avoiding over/under-allocation.
+- **`asyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
+  the boundary; suspended frames stay on the shared stack. Strict **LIFO** is required; the
+  scheduler defers non-top fast tasks so their frames cannot be overwritten.
+- **No IRQ masking / hardware atomics**: ISR side only sets software flags/pushes a lock-free
+  wake ring; lists/timers/run queue are manipulated in task context.
+- **Unified waiting** for condition/timeout/combined waits; **portable** CPU layer.
 
 ## 2. Cost model
 
-| Operation | Heap | Stack copy | Notes |
+| Operation | Heap | Frame copy | Notes |
 | --- | --- | --- | --- |
-| Heap task creation | TCB + private stack | no | `ASYNC_TASK_STACK_SIZE`, default 512 B |
-| Context switch / Yield | no | no | SP/FP/PC save+restore, O(1) |
-| Wait suspend / notify wake | no | no | O(1) list ops; ISR pushes wake-ring entry |
+| Heap task creation | small TCB | no | no fixed task stack allocation |
+| `async` entry | malloc actual frame size | one exact copy | nested async functions migrate their own frames |
+| `async` exit | free | one exact copy back | restore original stack position |
+| `asyncFast` entry/exit | no | no | shared stack, LIFO |
+| Task switch / Yield | no | no | save/restore FP/PC/SP, O(1) |
+| Wait suspend / notify wake | no | no | O(1) list ops; ISR wake ring |
 | Timed / combined wait | no | no | O(1) unordered insert + on-demand merge sort |
 | `Async_Now()` | no | no | 4 reads + decode; <1 ms boundary degradation, never backwards |
 
 ## 3. Repository layout
 
 ```
-include/async/   public API (async.h entry; suspension macros in async_inline.h)
+include/async/   public API (async.h; suspension macros in async_inline.h; task macros in async_coroutine.h)
 src/             scheduler / context / coroutine / sync / timer / time
 port/cortex-m/   Cortex-M port (Thumb-1/2; SP/FP/PC, barriers)
 port/host/       host port for unit tests
 tests/host/      219 host checks
-tests/compile/   GCC matrix 35/35 and Zig/clang matrix 30/30
-tests/qemu/      board harness / scheduler+waits runtime (GCC + Zig) / timestamp race
-examples/bench/     STM32H750 DWT benchmark (switch/waits/cache on-off)
-tools/           toolchain installer, ST-LINK debug script
-examples/        STM32H750 example (still v1, migration in progress)
+tests/compile/   GCC matrix 35/35; Zig/clang matrix 30/30 (compile-only)
+tests/qemu/      board harness / scheduler+waits runtime test (GCC) / timestamp race
+examples/bench/  STM32H750 DWT benchmarks: Async v2.3 vs FreeRTOS same logic
+third_party/     vendored FreeRTOS-Kernel subset (MIT) for comparison
 legacy/          v1 sources for reference
 ```
 
 ## 4. Quick start
 
-Requirements: arm-none-eabi-gcc or Zig/clang with `-fno-omit-frame-pointer`; suspension macros must be
-used inside `async`/`asyncFast` task bodies; heap tasks need `malloc/free`; configure
-`-DASYNC_TASK_STACK_SIZE=...` for private stacks.
+Requirements: arm-none-eabi-gcc with `-fno-omit-frame-pointer`.
+**Zig/clang can compile but cannot run the `async` frame-migration path** (see §8): migration
+requires locals to be addressed via the r7 frame pointer, which clang/Zig do not guarantee.
+Heap tasks need `malloc/free`; static tasks now only need an `AsyncTcbStorage` (no private stack):
+
+```c
+static AsyncTcbStorage tcb;
+Async_TaskCreateStatic(&tcb, task_fn);
+```
 
 ```c
 #include "async/async.h"
+static bool cond(size_t index, size_t user) { return *(bool *)(uintptr_t)user; }
 
-static void timer_config(size_t reload, void (*irq)(void))
-{
-    TIM7->ARR = (uint32_t)reload;
-    g_tick_irq = irq;               /* call g_tick_irq() in the 1 ms tick ISR */
-}
-
-static bool btn_cond(size_t index, size_t user) { return *(bool *)(uintptr_t)user; }
-
-static AsyncSubject btn_event;
-static AsyncWaitable btn_wait;
-static bool btn_pressed;
+static AsyncSubject evt;
+static AsyncWaitable wait;
+static bool flag;
 
 asyncFast(void, app, (void)) {
-    static AsyncSubject *const subjects[1] = {&btn_event};
-    AsyncSubject_Init(&btn_event, &btn_pressed);
-    Async_WaitInstall(&btn_wait, btn_cond, (size_t)(uintptr_t)&btn_pressed, subjects, 1);
+    static AsyncSubject *const subjects[1] = {&evt};
+    AsyncSubject_Init(&evt, &flag);
+    Async_WaitInstall(&wait, cond, (size_t)(uintptr_t)&flag, subjects, 1);
     while (true) {
-        Async_Wait(&btn_wait);
+        Async_Wait(&wait);
         LED_Toggle();
     }
 }
@@ -95,70 +100,76 @@ static void entry(void) { (void)Async_TaskCreate(app); }
 int main(void) { Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL); Async_Start(entry); }
 ```
 
-Static tasks need a caller-provided stack:
+**Suspension macros must be directly inside `async`/`asyncFast` function bodies** (or another
+`async` function in the call chain). In an ordinary function, its frame will not be migrated and
+will be overwritten while suspended.
 
-```c
-static AsyncTcbStorage tcb;
-static uintptr_t stack[ASYNC_TASK_STACK_SIZE / sizeof(uintptr_t)];
-Async_TaskCreateStatic(&tcb, stack, sizeof(stack), task_fn);
-```
+### 4.1 Two task modes
+
+| | `async` | `asyncFast` |
+| --- | --- | --- |
+| Frame | exact heap frame, allocated automatically at entry | shared stack, no transfer |
+| Suspended frame | persistent heap frame per task | remains on shared stack |
+| Multiple simultaneous suspensions | supported, each own heap frame | LIFO only; non-top fast tasks deferred |
+| Allocation count | one malloc/free per function call | none |
+| Suitable for | arbitrary waits, long-lived tasks | short fast helpers with strict nesting |
+| Compiler | GCC only (runtime) | theoretically portable, not runtime-verified with clang/Zig |
 
 ## 5. Verified results
 
 | Verification | Command | Result |
 | --- | --- | --- |
 | Host unit tests | `tests\run-tests.ps1` | 219 checks, 0 failed |
-| GCC compile matrix | `tests\compile\matrix-gcc.ps1` | 35/35 (M0/M0+/M3/M4/M7 × 7 sources) |
-| Zig/clang compile matrix | `tests\compile\matrix.ps1` | 30/30 |
-| QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify condition wait, timeout, combined wait, asyncFast, static TCB, migration task, debug info |
-| QEMU scheduler+waits (Zig/clang) | `tests\qemu\an385_lib\run-zig.ps1` | **PASS** (clang code generation) |
-| QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~49M reads, 0 rollbacks |
+| GCC compile matrix | `tests\compile\matrix-gcc.ps1` | 35/35 |
+| Zig/clang compile matrix | `tests\compile\matrix.ps1` | 30/30 (compile-only) |
+| QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify, timeout, combined wait, static TCB, async frame migration, nested `asyncFast` LIFO, debug info |
+| QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~48.9M reads, 0 rollbacks |
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
-| HW DWT/timing/footprint (STM32H750 @64 MHz HSI) | `examples\bench\h750\run.ps1`, `examples\bench\freertos_h750\run.ps1` | ✅ Async vs FreeRTOS same logic; cache on/off, yield/condition/delay/combined waits measured (see §5.2) |
+| HW Async (STM32H750) | `examples\bench\h750\run.ps1` | PASS: cache on/off, four wait classes, timestamp |
+| HW FreeRTOS same logic | `examples\bench\freertos_h750\run.ps1` | PASS: same four wait classes |
+| HW debug | `tools\debug-h750.ps1` | PASS |
 
+### 5.1 RAM/ROM footprint (RAM-loaded ELFs, 16 KiB heap, Cortex-M7)
 
-### 6.1 RAM/ROM footprint (same 16 KiB heap, 1 KiB task stacks, Cortex-M7)
-
-| Item | Async v2.2 | FreeRTOS same logic |
+| Item | Async v2.3 | FreeRTOS same logic |
 | --- | --- | --- |
-| `.text` | 4876 B | 6160 B |
+| `.text` | 5272 B | 6160 B |
 | `.data` | 4 B | 12 B |
-| `.bss` | 17288 B | 16768 B |
-| Total | 22168 B | 22940 B |
+| `.bss` (incl. 16 KiB heap) | 17280 B | 16768 B |
+| Total | 22556 B | 22940 B |
 
-> Measured with `arm-none-eabi-size` on RAM-loaded ELFs (16 KiB heap, ~1 KiB task stacks); app logic is close but not identical.
+### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 
-### 5.2 Hardware DWT measurements (STM32H750, 64 MHz HSI, DWT CYCCNT)
+Async v2.3: `Async_Now` 159/162 cycles cache-off and 62/66 cache-on; Yield 233/68 cycles;
+Notify wake 2621/1003; WaitFor(2 ms) 188975/190953; combined wait 127013/127665.
+100000 timestamp reads, 0 rollbacks.
 
-Async v2.2 (`examples/bench/h750`): `Async_Now` 152/155 cycles cache-off, 63/65 cache-on;
-task switch 181/60 cycles; Notify wake 1257/529 cycles; WaitFor(2 ms) 191870/191958 cycles;
-combined (1 ms notify + 10 ms timeout) 128719/128268 cycles. 100000 timestamp reads, 0 rollbacks.
+FreeRTOS: taskYIELD 188/91 cycles; binary semaphore 3685/1848; `vTaskDelay(2 ms)` 127914/127956;
+combined wait 63275/63693. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
+so a 2 ms request can measure ~3 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay` uses
+integer tick counts. This is a timeout-semantics difference, not CPU overhead.
+All hardware runs load into AXI SRAM and restore the original flash reset vector.
 
-FreeRTOS same logic (`examples/bench/freertos_h750`, kernel `f388a5c`, ARM_CM7/r0p1 + heap_4):
-taskYIELD switch 188/91 cycles; binary-semaphore wake 3685/1848 cycles; `vTaskDelay(2 ms)`
-127914/127956 cycles; combined wait 63275/63693 cycles.
-
-Notes: Async delay waits use a 16.16 timestamp plus 1 ms tick check, so a 2 ms request can
-measure ~3 ms and a 1 ms notify ~2 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay`
-uses integer tick counts, so it measures ~2 ms / ~1 ms. This is a timeout-semantics difference,
-not CPU execution overhead. All hardware runs load firmware into AXI SRAM and restore the
-original flash reset vector; flash is never written.
 ## 6. Timestamp: lock-free 3-domain multi-read
 
-Long-term bits[63:32], software-fast bits[31:16], hardware bits[15:0].
-Reads never mask interrupts: fixed order `low_first → counter → low_second → high`.
-Equal low words → precise fractional time; different → newest tick start (<1 ms error, **never backwards**).
-`Async_Now()` retries at most 4 times; `Async_TimeRecord()` is branchless/loopless for deterministic capture.
-Measured: ~49M reads, 0 rollbacks on QEMU.
+Long-term bits[63:32], software-fast bits[31:16], hardware bits[15:0]. No interrupt masking:
+fixed read order `low_first → counter → low_second → high`; equal low words give precise
+fractional time; otherwise fall back to the newest tick start (<1 ms, never backwards).
+`Async_Now()` retries at most 4 times; `Async_TimeRecord()` is branchless/loopless.
 
 ## 7. Known limitations
 
-1. Private stacks are fixed-size (no overflow detection/watermark yet);
-2. `async` / `asyncFast` are semantically identical now (plain functions; macros kept for compatibility);
-3. Static task API takes a caller-provided stack (signature changed);
-4. Delay waits are quantized by the 1 ms tick; reported durations include that effect, not just CPU overhead;
-5. `examples/STM32H750VBTX` is still v1 API (migration in progress);
-6. No priorities/tickless/semaphores; no CI/static analysis; `legacy/` pending cleanup.
+1. **`async` frame migration requires r7-relative locals/frames**: GCC verified; Zig/clang
+   compile only, runtime unsupported. `asyncFast` is not runtime-verified with clang/Zig;
+2. `async` performs one malloc/free + frame copy per function entry/exit; avoid high-frequency
+   nested async calls where the overhead matters;
+3. `asyncFast` requires strict LIFO; a wait condition that depends on an outer fast task running
+   while an inner fast task is alive will deadlock (inherent to the shared-stack model);
+4. No frame overflow/watermark detection; `async` frame size is measured from actual entry stack
+   usage;
+5. Static task API changed to `Async_TaskCreateStatic(storage, fn)` (no private stack);
+6. No priorities/tickless/semaphores, no CI/static analysis; `legacy/` pending cleanup;
+7. The old `examples/STM32H750VBTX` example still uses the v1 API.
 
 ## 8. Development and testing
 
@@ -166,16 +177,17 @@ Measured: ~49M reads, 0 rollbacks on QEMU.
 node tools/install-tools.mjs
 . .\.tools\env.ps1
 tests\run-tests.ps1
-powershell -File tests\compile\matrix.ps1
 powershell -File tests\compile\matrix-gcc.ps1
+powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tests\qemu\an385\run.ps1
-.\tests\qemu\an385_lib\run.ps1        # GCC
-.\tests\qemu\an385_lib\run-zig.ps1    # Zig/clang
+.\tests\qemu\an385_lib\run.ps1
 .\tests\qemu\an385_time\run.ps1
-.\examples\bench\h750\run.ps1            # hardware (after ST-LINK recovery)
+.\examples\bench\h750\run.ps1
+.\examples\bench\freertos_h750\run.ps1
+.\tools\debug-h750.ps1
 ```
 
-Branching: `refactor/v2.2` (current), `refactor/v2` (previous), `main` (v1).
+Branching: `refactor/v2.3` (current), `refactor/v2.2`/`refactor/v2` (historical), `main` (v1).
 
 ## 9. License
 

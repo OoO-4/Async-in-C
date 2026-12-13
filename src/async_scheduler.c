@@ -94,8 +94,28 @@ void AsyncScheduler_ReadyTask(AsyncTcb *tcb)
 AsyncTcb *AsyncScheduler_NextRunnable(void)
 {
     AsyncTcb *sentinel = &async_kernel.system;
-    AsyncTcb *next = sentinel->next;
-    return (next == sentinel) ? NULL : next;
+    for (AsyncTcb *t = sentinel->next; t != sentinel; t = t->next) {
+        /* 非栈顶 asyncFast 任务暂缓运行：共享栈要求严格 LIFO */
+        if (t->fast && t->fast != async_kernel.fast_top) {
+            continue;
+        }
+        return t;
+    }
+    return NULL;
+}
+
+/* 切换前准备目标任务的 SP：
+ * - async 任务运行在共享栈边界，堆帧由 FP 指向；
+ * - asyncFast 只有栈顶任务可运行，恢复其保存的 SP；
+ * - 系统任务使用自己的 sp 快照。 */
+static void AsyncScheduler_PrepareSwitch(AsyncTcb *next)
+{
+    if (!next || next == &async_kernel.system) {
+        return;
+    }
+    if (!next->fast) {
+        next->sp = async_kernel.stack_base;
+    }
 }
 
 AsyncTcb *AsyncScheduler_PickNext(void)
@@ -191,12 +211,6 @@ static void AsyncTaskStartup(void)
     AsyncScheduler_TaskExit();
 }
 
-static AsyncReg AsyncTaskStackTop(void *mem, size_t bytes)
-{
-    AsyncReg top = (AsyncReg)mem + bytes;
-    return top & ~(AsyncReg)0x7u;
-}
-
 static AsyncStatus AsyncTaskAdmit(AsyncTcb *tcb)
 {
     if (AsyncPort_InInterruptInline()) {
@@ -216,21 +230,13 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
     if (!tcb) {
         return ASYNC_ERR_NOMEM;
     }
-    void *stack = malloc(ASYNC_TASK_STACK_SIZE);
-    if (!stack) {
-        free(tcb);
-        return ASYNC_ERR_NOMEM;
-    }
     tcb->next = tcb->prev = tcb;
     tcb->fn = fn;
     tcb->heap = 1;
     tcb->frame = 0;
+    tcb->fast = NULL;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
-    tcb->stack_mem = stack;
-    tcb->stack_size = ASYNC_TASK_STACK_SIZE;
-    tcb->sp = AsyncTaskStackTop(stack, ASYNC_TASK_STACK_SIZE);
-    tcb->stack_base = tcb->sp;
-    tcb->frame_size = 0;
+    tcb->sp = async_kernel.stack_base;
     return AsyncTaskAdmit(tcb);
 #else
     (void)fn;
@@ -238,10 +244,9 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
 #endif
 }
 
-AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, void *stack, size_t stack_bytes,
-                                   AsyncTaskFn fn)
+AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
 {
-    if (!storage || !fn || !stack || stack_bytes < 64u) {
+    if (!storage || !fn) {
         return ASYNC_ERR_PARAM;
     }
     AsyncTcb *tcb = (AsyncTcb *)storage;
@@ -249,12 +254,9 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, void *stack, size_t
     tcb->fn = fn;
     tcb->heap = 0;
     tcb->frame = 0;
+    tcb->fast = NULL;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
-    tcb->stack_mem = NULL;
-    tcb->stack_size = stack_bytes;
-    tcb->sp = AsyncTaskStackTop(stack, stack_bytes);
-    tcb->stack_base = tcb->sp;
-    tcb->frame_size = 0;
+    tcb->sp = async_kernel.stack_base;
     return AsyncTaskAdmit(tcb);
 }
 
@@ -268,7 +270,6 @@ void AsyncScheduler_TaskExit(void)
         next = &async_kernel.system;
     }
     if (self->heap) {
-        free(self->stack_mem);
         free(self);
     }
     Async_DebugHook(2, (uint32_t)(uintptr_t)next, 0);
@@ -284,6 +285,7 @@ void AsyncScheduler_YieldCurrent(void)
         /* 只有一个可运行任务：先回系统任务，让定时器/等待队列得到处理 */
         next = &async_kernel.system;
     }
+    AsyncScheduler_PrepareSwitch(next);
     AsyncContext_SwitchTo(next);
 }
 
@@ -291,7 +293,9 @@ void AsyncScheduler_BlockCurrent(void)
 {
     AsyncTcb *self = async_kernel.running;
     AsyncList_Remove(self);
-    AsyncContext_SwitchTo(AsyncScheduler_PickNext());
+    AsyncTcb *next = AsyncScheduler_PickNext();
+    AsyncScheduler_PrepareSwitch(next);
+    AsyncContext_SwitchTo(next);
 }
 
 /* ---------------- 睡眠/超时 ---------------- */
@@ -330,6 +334,8 @@ void Async_Start(AsyncTaskFn entry)
         Async_Panic(ASYNC_ERR_STATE);
     }
     async_kernel.state.started = 1;
+    async_kernel.stack_base = AsyncPort_ReadSPInline();
+    async_kernel.fast_top = NULL;
     async_kernel.current_time = 0;
     async_kernel.next_time = 0;
     async_kernel.max_loop_cost = 0;
@@ -375,6 +381,7 @@ void AsyncScheduler_RunLoop(void)
 
         AsyncTcb *next = AsyncScheduler_NextRunnable();
         if (next) {
+            AsyncScheduler_PrepareSwitch(next);
             AsyncContext_SwitchTo(next);
         }
 

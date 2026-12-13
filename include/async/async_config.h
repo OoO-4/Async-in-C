@@ -21,7 +21,7 @@
 /** TimeStamp 小数位数：16 位（1 LSB = 1/65536 ms ≈ 15.26 ns）。 */
 #define ASYNC_TIME_FRAC_BITS 16
 
-/** 是否启用堆分配（async 帧迁移路径与 Async_TaskCreate）。关闭后仅能用 asyncFast + 静态 TCB。 */
+/** 是否启用堆分配（async 入口自动堆帧与 Async_TaskCreate）。关闭后仅能用 asyncFast + 静态 TCB。 */
 #ifndef ASYNC_ENABLE_HEAP
 #define ASYNC_ENABLE_HEAP 1
 #endif
@@ -31,14 +31,7 @@
 #define ASYNC_PORT_CORTEX_M 1
 #endif
 
-/* async 堆帧下方预留的调用栈余量（字节）：协程运行在私有堆栈上 */
-#ifndef ASYNC_ASYNC_STACK_MARGIN
-#define ASYNC_ASYNC_STACK_MARGIN 512u
-#endif
-
-/* 每任务私有栈大小（字节，默认 512；可在编译选项覆盖） */
-#ifndef ASYNC_TASK_STACK_SIZE
-#define ASYNC_TASK_STACK_SIZE 512u
-#endif
+/* v2.3：async 任务按入口实际栈帧大小自动分配堆帧；asyncFast 使用共享栈。
+ * 不再有每任务固定栈大小配置。 */
 
 #endif /* ASYNC_CONFIG_H */

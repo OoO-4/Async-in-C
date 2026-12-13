@@ -9,7 +9,7 @@
 #define configTICK_RATE_HZ 1000
 #define configMAX_PRIORITIES 4
 #define configTICK_TYPE_WIDTH_IN_BITS 1 /* 32-bit TickType_t */
-#define configMINIMAL_STACK_SIZE 256 /* words -> 1024 bytes, same as ASYNC_TASK_STACK_SIZE */
+#define configMINIMAL_STACK_SIZE 256 /* words -> 1024 bytes, for comparison tasks */
 #define configTOTAL_HEAP_SIZE (16U * 1024U)
 #define configAPPLICATION_ALLOCATED_HEAP 1
 #define configUSE_TASK_NOTIFICATIONS 0
