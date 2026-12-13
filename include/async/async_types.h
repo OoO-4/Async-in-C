@@ -44,12 +44,14 @@ typedef struct {
     uintptr_t words[8]; /**< 内部存储，容量足够容纳一个 TCB */
 } AsyncTcbStorage;
 
-/** 硬件时间戳采样：读两次防撕裂 + 延后解码。 */
+/** 硬件时间戳采样：seqlock 保护的三域采样（见 async_time.h 的域划分说明）。 */
 typedef struct {
-    uint32_t before;    /**< 先读的低 32 位软件时间戳 */
-    uint32_t after;     /**< 后读的低 32 位软件时间戳 */
-    uint32_t high;      /**< 软件时间戳高 32 位 */
-    uint16_t counter;   /**< 硬件计数器快照 */
+    uint32_t seq_before; /**< 采样前序号（奇数表示 tick 中断正在更新，必须重试） */
+    uint32_t low;        /**< 软件时钟低 32 位（bit[16:31] 为软件高速域） */
+    uint32_t high;       /**< 软件时钟高 32 位（bit[32:63] 为长期域） */
+    uint16_t counter;    /**< 硬件计数器（bit[0:15] 为硬件域，tick 内小数） */
+    uint32_t seq_after;  /**< 采样后序号 */
+    bool valid;          /**< false 表示采样期间检测到 tick 竞争（已含兜底值） */
 } AsyncTimeBase;
 
 /* 内部类型：外部仅作为句柄/存储使用，字段不公开。 */

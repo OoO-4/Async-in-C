@@ -1,4 +1,4 @@
-﻿# 测试工具链、验证流程与真机调试
+# 测试工具链、验证流程与真机调试
 
 > 本项目是"汇编 + 宏魔法 + 帧迁移"的内核，**必须能重复验证**才敢继续加功能。
 > 本文记录：工具清单与安装、本机实测的网络限制、v2 的测试入口、仿真/理论/实物验证流程、真机调试踩坑。
@@ -101,18 +101,28 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 
 | 层级 | 命令 | 覆盖内容 | 状态 |
 | --- | --- | --- | --- |
-| **L1 host 单测** | `tests\run-tests.ps1` | 定时器队列（乱序插入/归并排序/任意删除/边界到期）、时间戳解码、最近 deadline | ✅ 26 checks, 0 failed |
-| **L2 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核（M0/M0+/M3/M4/M7），`-Os -fno-omit-frame-pointer -Wall -Wextra` | ✅ 30/30 通过 |
-| **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路（M3 板级基础） | ✅ PASS（输出 `QEMU-HARNESS-OK`） |
-| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存/烧录 | ✅ 实测通过（§8） |
-| L2+ 库运行级仿真 | 待补 | 调度/等待/超时/ISR 的 QEMU 运行断言 | ⏳ 见下方限制 |
+| **L1 host 单测** | `tests\run-tests.ps1` | 定时器队列、时间戳三域解码/竞争重试/旧方案回退对比/长期域进位、最近 deadline | ✅ 159 checks, 0 failed |
+| **L2 GCC 编译矩阵** | `powershell -File tests\compile\matrix-gcc.ps1` | 7 个源文件 × 5 内核（M0/M0+/M3/M4/M7），`-Os -fno-omit-frame-pointer -Wall -Wextra` | ✅ 35/35 通过（arm-none-eabi-gcc 12.3.1） |
+| **L2 Zig/clang 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核 | ✅ 30/30 通过 |
+| **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路（M3 板级基础） | ✅ PASS（`QEMU-HARNESS-OK`） |
+| **QEMU 调度运行** | `.\tests\qemu\an385_lib\run.ps1` | 堆 TCB + 静态 TCB 创建/派发/自然退出、系统任务恢复、`Async_GetDebugInfo` | ✅ PASS（3 任务，loops=2） |
+| **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底统计 | ✅ PASS（30273882 读，0 回退） |
+| **L3 真机 DWT 基准** | `.\tests\bench\h750\run.ps1` | STM32H750：RAM 加载（不写 Flash）+ DWT CYCCNT 测 `Async_Now`/ISR/单调性 | ✅ PASS（见 §9） |
+| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 实测通过（§8） |
 
-**库运行级 QEMU 测试的限制（重要）**：v2 的挂起/帧迁移路径要求编译器把协程局部变量按**帧指针寻址**。本机 clang/Zig 在 `-Os/-O0` 下对部分函数使用 SP 相对寻址，帧迁移后局部变量地址失效（已实测：QEMU 中 A/B 任务切换后进入 HardFault）。
-因此库运行级仿真需要满足其一后才可靠：
-1. 使用 arm-none-eabi-gcc（CubeIDE 同款）构建；
-2. 或改为"每个协程独立栈 + 切换时保存/恢复 SP"的设计（后续路线图中登记为 v2.1 方向）。
+**运行级验证边界（重要）**：v2 的**挂起/帧迁移**路径要求编译器把协程局部变量按帧指针寻址。
+实测（`tests/compile/fp_probe.c`，见 §10）：
 
-在满足条件前，**仿真验证以 host 单测 + 编译矩阵 + QEMU 板级骨架为准，运行行为以真机 GDB 调试为准**。
+| 编译器/选项 | 局部变量寻址 |
+| --- | --- |
+| arm-none-eabi-gcc `-Os -fno-omit-frame-pointer` | `[r7]` |
+| arm-none-eabi-gcc `-Os -fomit-frame-pointer` | `[sp]` |
+| Zig/clang `-Os/-O0 -fno-omit-frame-pointer`（含 `-Xclang -mframe-pointer=all`） | `[sp]` |
+
+因此：
+1. QEMU 调度运行测试只覆盖"任务体不挂起"的创建/派发/退出与系统恢复，**不等价于 `Async_Wait`/`Async_Yield` 挂起-恢复**
+   （挂起路径在 GCC 构建下仍可能在恢复时用到与 SP 相关的调用者帧，详见 §11 限制说明）；
+2. 跨挂起点、多任务并发的运行行为仍以真机/后续 v2.1（每协程独立栈 + 保存/恢复 SP）为准。
 
 ### 4.1 编译矩阵（Zig/clang）
 
@@ -124,7 +134,20 @@ powershell -File tests\compile\matrix.ps1 -Sources selftest.c        # 脚本自
 
 目标矩阵：`cortex-m0` / `cortex-m0plus` / `cortex-m3` / `cortex-m4` / `cortex-m7`，输出在 `tests/compile/out/`。
 
-### 4.2 QEMU 裸机骨架
+### 4.2 编译矩阵（arm-none-eabi-gcc）
+
+```powershell
+# 默认使用 STM32CubeIDE 1.15.1 自带 GCC 12.3.1；路径可用 -GccPath 覆盖
+powershell -File tests\compile\matrix-gcc.ps1
+# 只编译单个文件 / 指定 include
+powershell -File tests\compile\matrix-gcc.ps1 -Sources src\async_time.c
+```
+
+实现要点：脚本用 .NET `ProcessStartInfo` + 引号拼装调用参数（PowerShell 5.1 无 `ArgumentList`；
+且 `'-mcpu=' + $cpu, '-mthumb'` 这类数组元素会因逗号优先级被拼接，必须给每个 `+` 表达式加括号）。
+输出日志在 `tests/compile/out-gcc/logs/<target>/`。
+
+### 4.3 QEMU 裸机骨架
 
 ```powershell
 .\tests\qemu\an385\build.ps1     # 编译 startup.c + semihosting.c + main.c
@@ -134,19 +157,40 @@ powershell -File tests\compile\matrix.ps1 -Sources selftest.c        # 脚本自
 骨架覆盖：Cortex-M3 向量表（SP=0x20400000）、FLASH/SRAM 链接脚本、`.data/.bss` 初始化、semihosting `bkpt 0xAB` 输出/退出。
 构建使用 Zig 两阶段链接（规避 Zig 0.14 compiler_rt 的 Thumb2 汇编 bug），细节见 `tests/qemu/an385/build.ps1` 头部注释。
 
-### 4.3 真机
+### 4.4 QEMU 调度运行测试（an385_lib）
 
-见 §8。
+```powershell
+.\tests\qemu\an385_lib\run.ps1
+```
+
+用 arm-none-eabi-gcc 构建；覆盖 `Async_Start` → 入口任务创建堆/静态 TCB → 任务依次执行并自然返回 →
+`AsyncScheduler_TaskExit` 摘除 → 系统任务经 SysTick 唤醒后继续调度 → `Async_GetDebugInfo` 断言 → 退出。
+
+**关键经验**：调度循环恢复标签如果写在 `for(;;)` 之前，GCC 会做循环旋转，把 `&&label` 解析到
+WFI 块；无中断时系统任务恢复会永久睡死。该测试用 SysTick 唤醒解决；生产环境本来就有 1ms tick。
+（标签位置、`-O` 变化下都可能发生，排查方法见 §10。）
+
+### 4.5 QEMU 时间戳竞争测试（an385_time）
+
+```powershell
+.\tests\qemu\an385_time\run.ps1
+```
+
+固件只启动时基（SysTick 1ms）而不启动调度器：高频 `Async_Now()`/`Async_NowBase()` 读取并统计
+回退次数、最大回退量、无效采样、seqlock 重试/兜底、tick 数；DWT 在 QEMU 中未模拟（`available=0`）。
+当前结果：30273882 次读取，0 回退，0 无效采样，1250 次重试，0 兜底，3003 tick。
+
+
 
 ---
 
 ## 5. 验证流程建议（理论 → 仿真 → 实物）
 
-1. **静态/理论验证**：接口约束、注释契约、编译期断言（`_Static_assert`）、编译矩阵（M0/M0+/M3/M4/M7）；
-2. **host 单元测试**：与硬件无关的算法（定时器队列、时间戳解码、链表/状态机）；
-3. **QEMU 仿真**：板级启动链路已就绪；库运行级测试在 gcc 或"独立栈"设计完成后接入；
-4. **实物调试**：ST-LINK + STM32H750 接入 GDB（§8），用断点/寄存器/内存/串口断言验证真实时序、D-Cache、WFI 行为；
-5. **回归**：把上述命令接 CI（编译矩阵 + host 单测 + size 报告）。
+1. **静态/理论验证**：接口约束、注释契约、编译期断言（`_Static_assert`）、编译矩阵（M0/M0+/M3/M4/M7，GCC + Zig/clang）；
+2. **host 单元测试**：与硬件无关的算法（定时器队列、时间戳三域解码与竞争重试、链表/状态机）；
+3. **QEMU 仿真**：板级启动链路、调度器基本派发/退出、时间戳在 tick 打断下的单调性；
+4. **实物调试**：ST-LINK + STM32H750 接入 GDB（§8），用 DWT CYCCNT 测真实周期（§9）；
+5. **回归**：把上述命令接 CI（编译矩阵 + host 单测 + QEMU 测试 + size 报告）。
 
 ---
 
@@ -174,10 +218,14 @@ zig version; qemu-system-arm --version
 # v2 测试
 tests\run-tests.ps1
 powershell -File tests\compile\matrix.ps1
+powershell -File tests\compile\matrix-gcc.ps1
 .\tests\qemu\an385\run.ps1
+.\tests\qemu\an385_lib\run.ps1
+.\tests\qemu\an385_time\run.ps1
 
-# 真机调试（ST-LINK + STM32H750，见 §8）
+# 真机（ST-LINK + STM32H750，见 §8/§9）
 .\tools\debug-h750.ps1
+.\tests\bench\h750\run.ps1
 .\tools\debug-h750.ps1 -GdbArgs '-batch','-ex','info registers pc sp','-ex','detach'
 ```
 
@@ -224,3 +272,154 @@ arm-none-eabi-gdb examples/STM32H750VBTX/Debug/AsyncRunningTime.elf -ex "target 
 - **一个 gdbserver 进程只服务一次 GDB 连接**：`detach` 后在同一 server 上再连 GDB 会 `Connection timed out`（脚本在 GDB 退出后即关掉 server，下次重新运行即可）。
 - **这里接入 = 复位后从头调试，不是热附加**：带 `-k`（connect under reset）或普通 attach 都会看到 PC 停在 `Reset_Handler`，因为 ST-LINK 连接时默认复位目标；要热附加到运行中的固件需要关掉 reset-on-connect（本次未验证）。
 - `detach` 后目标确实在跑：用 `-c port=SWD mode=hotplug -r32 0xE000EDF0 1` 读 DHCSR 得 `0x01050000`（C_HALT=0、S_SLEEP=1），SysTick `VAL`（`0xE000E018`）连续两次读数不同；也就是说示例固件空闲时停在 WFI，后续若要调试低功耗/休眠相关行为，需要先打开 DBGMCU 的 sleep/stop debug 位。
+
+---
+
+## 9. 真机 DWT 基准（STM32H750，RAM 加载，不写 Flash）
+
+### 9.1 目标与原理
+
+在真实 Cortex-M7 上测：
+
+- `Async_Now()` 的周期开销（含 seqlock 检查、64 位运算、硬件计数器读取）；
+- 1 ms tick 中断处理开销；
+- tick 中断持续打断下时间戳是否出现**竞争回退**。
+
+做法：把固件 ELF **加载到 AXI SRAM（0x24000000）**，用 GDB 设置 SP/PC 后直接运行，Flash 一个字节都不写。
+时基用 TIM2 递增计数（低 16 位作为硬件域），update 中断 1 ms；周期计数用 DWT CYCCNT。
+结果写入固定地址 `0x24040000`（`.result` 段），由 GDB 读回。
+
+### 9.2 一键运行
+
+```powershell
+.\tests\bench\h750\run.ps1
+# 指定 gdb server 端口 / 超时
+.\tests\bench\h750\run.ps1 -Port 61234 -TimeoutSeconds 120
+```
+
+脚本流程：构建 `bench.elf` → 起 `ST-LINK_gdbserver`（connect under reset）→ GDB `load` 到 RAM →
+设 `SP=0x24080000`、`PC=Reset_Handler|1` → 在 `bench_done` 下断点并 `continue`（约 3 s）→ 读结果块 →
+**恢复原 Flash 固件复位向量**（`0x08000000/0x08000004`，实测 PC=`0x08001581`）→ `detach`，目标重新运行原固件。
+
+### 9.3 实测结果（2026-12-13，HSI 64 MHz）
+
+| 项目 | 值 |
+| --- | --- |
+| DWT 每 1 ms tick 周期数 | 64000（= 64 MHz，与 HSI 一致） |
+| `Async_Now()` | min 242 / avg 248 cycles ≈ 3.8/3.9 µs |
+| TIM2 ISR（含 tick 回调） | min 177 / max 223 cycles ≈ 2.8–3.5 µs |
+| 单调性压测 | 596397 次读取，0 回退、0 兜底、2101 次 seqlock 重试 |
+| 原固件复位向量恢复 | `SP=0x24080000`、`PC=0x08001581`，detach 后原固件继续运行 |
+
+原始输出示例：
+
+```
+RES magic=44575442 cfsr=00000000 cpu_khz=64000 now_min=242 now_avg=248 isr_min=177 isr_max=223 reads=596397 rollbacks=0 max_back=0 retries=2101 fallbacks=0 ticks=2556
+```
+
+### 9.4 采坑清单（RAM 加载 + DWT + GDB）
+
+1. **VTOR 必须改**：ELF 的向量表在 `0x24000000`，但复位后 VTOR=0；不设 `SCB->VTOR` 时 TIM2 中断会按 Flash 的旧向量表跑（表现为卡死/不打印/断点不命中）。`startup.c` 在 `Reset_Handler` 里写 `0xE000ED08` 并 `dsb; isb`。
+2. **DWT 解锁**：M7 需要 `CoreDebug->DEMCR |= TRCENA`、`DWT->LAR = 0xC5ACCE55`、`DWT->CYCCNT=0`、`DWT->CTRL |= CYCCNTENA`；QEMU 没有 DWT（脚本里 `available=0`）。
+3. **不能用 sleep 等完成**：GDB 批处理里 `continue &` + `interrupt` 在 ST 的 gdbserver 上不稳定（报 "Cannot execute this command while target is running"）；在固件里加 `bench_done` 标记函数，GDB `break bench_done` + `continue` 阻塞到完成最可靠。
+4. **GDB 脚本/路径**：Windows 下 `-x` 脚本用 UTF-8 **无 BOM**；`-ex "file C:\..."` 里的反斜杠会被 GDB 当转义吃掉，ELF/脚本用 `/` 或绝对路径 + 正斜杠。
+5. **一个 gdbserver 只服务一次 GDB 连接**：每次运行重新起 server。
+6. **恢复原固件**：读 Flash 的 SP/PC 并写回后再 `detach`；否则 detach 后目标会继续跑 RAM 里的基准。
+7. **TIM2 时钟未知**：用"实测每 tick 的 DWT 周期数"反推计数频率（本机 64000 → HSI 64 MHz），不要假设 64 MHz 直接用。
+
+---
+
+## 10. 帧指针约束实测（编译器能否强制"局部变量走 r7"）
+
+`tests/compile/fp_probe.c` 是一个带不可内联调用、局部变量跨调用存活的探针；分别用 GCC/Zig 编译成汇编后统计
+函数体内 `[sp, #...]` 与 `[r7, #...]` 的内存访问条数：
+
+| 编译器 / 选项 | mem[sp]（SP 相对） | mem[r7]（FP 相对） |
+| --- | --- | --- |
+| gcc `-Os -fno-omit-frame-pointer` | 0 | 3 |
+| gcc `-O0 -fno-omit-frame-pointer` | 0 | 19 |
+| gcc `-Os -fomit-frame-pointer` | 3 | 0 |
+| gcc `-Os -fno-omit-frame-pointer -fno-optimize-sibling-calls` | 0 | 3 |
+| Zig/clang `-Os -fno-omit-frame-pointer` | 5 | 0 |
+| Zig/clang `-O0 -fno-omit-frame-pointer` | 88 | 0 |
+| Zig/clang `-Os -Xclang -mframe-pointer=all`（Zig 需经 `-Xclang`） | 5 | 0 |
+
+结论：
+
+- **没有"允许/禁止帧指针优化"的开关能强制局部变量用 r7 寻址**；
+  `-fno-omit-frame-pointer` 只是维护 r7 链（内核 `AsyncPort_ReadFP()` 依赖它），
+  GCC 在此探针上恰好把局部变量放 r7，clang/Zig 无论 `-Os/-O0/-mframe-pointer=all` 都放 SP；
+- Zig 的 `cc` 直接传 `-mframe-pointer=all` 会报 unknown argument，必须 `-Xclang -mframe-pointer=all`（本机 Zig 0.14.0-dev）；
+- 因此 v2 的帧迁移/挂起路径**不能依赖编译器保证**，这是 §11 已知限制和 v2.1 独立栈设计的原因。
+
+复现命令（PowerShell）：
+
+```powershell
+. .\.tools\env.ps1
+gcc = 'C:\Program Files\ST\STM32CubeIDE_1.15.1\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\tools\bin\arm-none-eabi-gcc.exe'
+& $gcc -mcpu=cortex-m3 -mthumb -Os -fno-omit-frame-pointer -ffreestanding -S tests\compile\fp_probe.c -o fp.s
+# 统计 probe_frame_pointer 函数体：Select-String '\[sp' / '\[r7'（详见脚本历史）
+```
+
+---
+
+## 11. 时间戳三域竞争：问题、修复与实测
+
+### 11.1 竞争来源
+
+时间戳 = 长期域 bit[63:32] + 软件高速域 bit[31:16] + 硬件域 bit[15:0]。
+旧实现（v1 思路）：
+
+1. 读软件低 32 位 `before`；
+2. 读硬件计数；
+3. 再读软件低 32 位 `after`；
+4. 若 `before != after` 认为发生 tick，把硬件小数清零、用 `before`；否则尝试从低 2 位编码还原小数。
+
+漏洞：tick 可能发生在"读完 before/硬件计数之后、读高 32 位之前"，也可能在解码阶段混入新世代低 2 位；
+结果是**相邻两次读数出现回退**（最多约 1 ms），或长期域与小数域不同代。host 单测
+`test_time_legacy_scheme_rollback` 已把该回退固化为可复现用例。
+
+### 11.2 修复（seqlock）
+
+- 写侧（tick ISR）：`seq++`（奇数）→ DMB → `current_time += 1ms` → DMB → `seq++`（偶数）；
+- 读侧：`s1=seq`，读 low/high、硬件计数，`s2=seq`；只有 `s1==s2 && s2 为偶` 才认为三域同代，否则重试（≤8 次）；
+- 重试耗尽：任务上下文进入短临界区（tick 被屏蔽）再读，保证同代；中断上下文无法保证时退化为纯软件域并置
+  `valid=false`，**不返回混代值**；`Async_TimeGetStats()` 暴露 retries/fallbacks 诊断计数。
+
+解码公式不变：`value = ((high<<32)|low & ~0xFFFF) | ((counter * cycle) >> 15)`，`cycle=(1<<31)/counter_khz`，
+计数器越界时钳位到 `0xFFFF`，避免进位污染毫秒域。
+
+### 11.3 实测
+
+| 平台 | 条件 | 结果 |
+| --- | --- | --- |
+| QEMU mps2-an385（M3，25 MHz） | SysTick 1 ms 持续打断，30273882 次 `Async_Now()` | 0 回退、0 无效采样、1250 次重试、0 兜底、3003 tick |
+| STM32H750（M7，HSI 64 MHz） | TIM2 1 ms tick，596397 次 `Async_Now()` | 0 回退、0 兜底、2101 次重试、2556 tick |
+| host 单测 | 合成采样/旧方案对比/长期域进位 | 0 failed（159 checks） |
+
+---
+
+## 12. 调试友好性清单
+
+已提供的可观测点：
+
+| 接口/手段 | 用途 |
+| --- | --- |
+| `Async_GetDebugInfo(&info)` | 当前任务、就绪/运行队列长度、定时器数、tick、时间戳 retries/fallbacks |
+| `Async_TimeGetStats()` / `Async_TimeResetStats()` | 时间戳竞争诊断（正常 fallbacks=0） |
+| 全局 `async_kernel`（非 static） | GDB 直接看 `current_time`、`time_seq`、`running`、`ready_head` 等 |
+| 内部弱符号 `Async_DebugHook(event, a, b)` | 调试固件定义强符号即可跟踪任务退出/切换事件（默认空实现） |
+| `AsyncPanicHook` / HardFault 下 CFSR dump | 致命错误定位 |
+| DWT CYCCNT 插桩 | 测 `Async_Now`、ISR、tick 周期（`tests/bench/h750`） |
+
+GDB 工作流建议（RAM 加载，零 Flash 风险）：
+
+1. `.\tools\debug-h750.ps1` 起 server + GDB；
+2. `load tests\bench\h750\bench.elf`（或任意 ELF）→ `set $sp` / `set $pc`；
+3. 断点优先用**完成标志函数**（如 `break bench_done`）而不是 sleep+interrupt；
+4. 结束后恢复 Flash 复位向量再 `detach`；
+5. 看时间戳问题先读 `Async_TimeGetStats()` 和 `async_kernel.time_seq`（奇数=ISR 更新中），再下断点看 `current_time`。
+
+限制：v2 的挂起/帧迁移路径在当前编译器下仍可能恢复失败（见 §10）；调试单任务/不挂起路径不受影响。
+上下文切换的调试可见性依赖 `Async_DebugHook` 与 `async_kernel` 字段，不是完整 RTOS 级 trace。
+

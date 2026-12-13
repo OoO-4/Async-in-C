@@ -21,6 +21,14 @@ _Static_assert(sizeof(AsyncTcb) <= sizeof(AsyncTcbStorage), "AsyncTcbStorage is 
 __attribute__((weak)) void Async_LoopHook(void) { }
 __attribute__((weak)) void Async_IdleHook(void) { }
 
+/* 内部调试跟踪钩子（弱符号，默认空；测试固件可覆盖以打印调度事件）。 */
+__attribute__((weak)) void Async_DebugHook(uint32_t event, uint32_t a, uint32_t b)
+{
+    (void)event;
+    (void)a;
+    (void)b;
+}
+
 __attribute__((weak)) void Async_PanicHook(AsyncStatus reason)
 {
     (void)reason;
@@ -33,6 +41,35 @@ void Async_Panic(AsyncStatus reason)
 {
     Async_PanicHook(reason);
     __builtin_unreachable();
+}
+
+void Async_GetDebugInfo(AsyncDebugInfo *info)
+{
+    if (!info) {
+        return;
+    }
+    info->running = async_kernel.running;
+    info->tick_ms = (uint32_t)(async_kernel.current_time >> 16);
+    info->time_retries = async_kernel.time_retries;
+    info->time_fallbacks = async_kernel.time_fallbacks;
+    info->started = async_kernel.state.started != 0u;
+    info->ready_count = 0;
+    for (AsyncTcb *t = async_kernel.ready_head; t; t = t->next) {
+        ++info->ready_count;
+    }
+    info->run_count = 0;
+    for (AsyncTcb *t = async_kernel.system.next; t != &async_kernel.system; t = t->next) {
+        ++info->run_count;
+    }
+    info->timer_count = 0;
+    if (async_kernel.timers) {
+        for (AsyncTimer *t = async_kernel.timers->ord_head; t; t = t->next) {
+            ++info->timer_count;
+        }
+        for (AsyncTimer *t = async_kernel.timers->un_head; t; t = t->next) {
+            ++info->timer_count;
+        }
+    }
 }
 
 /* ---------------- 队列辅助 ---------------- */
@@ -150,6 +187,7 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
 void AsyncScheduler_TaskExit(void)
 {
     AsyncTcb *self = async_kernel.running;
+    Async_DebugHook(1, (uint32_t)(uintptr_t)self, 0);
     AsyncList_Remove(self);
     AsyncTcb *next = AsyncScheduler_PickNext();
     if (next == self) {
@@ -158,6 +196,7 @@ void AsyncScheduler_TaskExit(void)
     if (self->heap) {
         free(self);
     }
+    Async_DebugHook(2, (uint32_t)(uintptr_t)next, 0);
     AsyncContext_SwitchTo(next);
 }
 
@@ -226,10 +265,9 @@ void Async_Start(AsyncTaskFn entry)
     }
     async_kernel.state.started = 1;
     async_kernel.current_time = 0;
-    async_kernel.next_tick = 0;
     async_kernel.max_loop_cost = 0;
     async_kernel.exit = 0;
-    async_kernel.flags = (AsyncCoroutineFlags){.alloc = 1, .free = 1, .run = 1};
+    async_kernel.flags = ASYNC_FLAG_ALLOC | ASYNC_FLAG_FREE | ASYNC_FLAG_RUN;
     async_kernel.timers = &async_timers;
     AsyncTimerQueue_Init(&async_timers);
     AsyncList_Init(&async_kernel.system);
@@ -248,11 +286,13 @@ void AsyncScheduler_RunLoop(void)
     /* 栈帧迁移基准：堆帧协程迁移到该基准之上的活动栈段 */
     async_kernel.stack_base = AsyncPort_ReadSP();
     sentinel->frame = AsyncPort_ReadFP();
-    sentinel->pc = (void *)((uintptr_t)&&begin | 1u);
-    goto *(void *)((uintptr_t)&&begin | 1u);
+    sentinel->pc = (void *)((uintptr_t)&&resume_entry | 1u);
+    goto *(void *)((uintptr_t)&&resume_entry | 1u);
 
-begin:
+    /* 恢复标签放在循环体内部：系统任务被重新调度时必须精确回到这里继续服务。
+     * 放在 for 之前会被编译器循环旋转合并到 WFI 块，导致恢复后直接睡眠。 */
     for (;;) {
+    resume_entry:
         if (async_kernel.exit) {
             for (;;) {
                 AsyncPort_WaitForInterrupt();

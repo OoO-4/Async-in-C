@@ -6,8 +6,8 @@ $out = Join-Path $PSScriptRoot 'out'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $sources = @(
-    (Join-Path $PSScriptRoot 'test_main.c'),
-    (Join-Path $PSScriptRoot 'support.c'),
+    (Join-Path $PSScriptRoot 'host\test_main.c'),
+    (Join-Path $PSScriptRoot 'host\support.c'),
     (Join-Path $root 'src\async_timer.c'),
     (Join-Path $root 'src\async_time.c'),
     (Join-Path $root 'port\host\async_port_host.c')

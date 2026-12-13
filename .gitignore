@@ -23,6 +23,9 @@ Release/
 tests/**/out/
 **/.zig-cache/
 
+# GCC 编译矩阵产物
+tests/compile/out-gcc/
+
 # 其他
 *.log
 *.tmp

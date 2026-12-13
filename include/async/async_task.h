@@ -53,6 +53,26 @@ void Async_IdleHook(void);
  */
 void Async_PanicHook(AsyncStatus reason) __attribute__((noreturn));
 
+/**
+ * @brief 调试信息快照（只读；便于 GDB/串口打印当前内核状态）。
+ *
+ * 用法：任务中 `AsyncDebugInfo info; Async_GetDebugInfo(&info);`
+ * 或 GDB 里直接看全局 `async_kernel` 的对应字段（内部头文件 define 后可见）。
+ */
+typedef struct {
+    AsyncTcb *running;      /**< 当前运行任务（系统任务为内部哨兵） */
+    uint32_t ready_count;   /**< ISR 就绪队列长度 */
+    uint32_t run_count;     /**< 运行队列中的任务数（不含系统哨兵） */
+    uint32_t timer_count;   /**< 挂起的软件定时器数量 */
+    uint32_t tick_ms;       /**< 系统运行毫秒数（Async_Now 整数部分） */
+    uint32_t time_retries;  /**< 时间戳 seqlock 重试次数 */
+    uint32_t time_fallbacks;/**< 时间戳兜底次数（应接近 0） */
+    bool started;           /**< 调度器是否已启动 */
+} AsyncDebugInfo;
+
+/** @brief 获取调试信息快照（任务/中断上下文均可，开销极小）。 */
+void Async_GetDebugInfo(AsyncDebugInfo *info);
+
 /** @brief 触发致命错误（参数/上下文非法等）。 */
 void Async_Panic(AsyncStatus reason) __attribute__((noreturn));
 

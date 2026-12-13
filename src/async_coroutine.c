@@ -13,7 +13,7 @@
 /* 由 async_context.c 的汇编入口调用（堆帧迁移版本）。 */
 AsyncReg AsyncCoroutine_EnterHelper(AsyncCoroutineScope *scope, AsyncReg sp)
 {
-    unsigned flags = *(const unsigned *)&async_kernel.flags;
+    unsigned flags = async_kernel.flags;
     scope->flags = flags;
     scope->sp = sp;
     scope->size = async_kernel.stack_base - sp;

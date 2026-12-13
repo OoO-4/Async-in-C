@@ -136,3 +136,37 @@ powershell -File tests\compile\matrix.ps1
 - [ ] 示例工程迁移到 v2 接口
 - [ ] CI 接入（host 单测 + 编译矩阵 + size 报告）
 - [ ] `legacy/` 清理、v2 合入 `main`
+
+## 2026-12-13 16:10–17:00（第三轮：GCC 验证、时间戳 seqlock、DWT 实测、调试友好性）
+
+**已完成**
+- [x] **clang/Zig 帧指针约束结论**：`-fno-omit-frame-pointer` 只维护 r7 链，不能强制局部变量按 r7 寻址；
+      实测 `tests/compile/fp_probe.c`：GCC -Os/-O0 用 [r7]；Zig/clang 在 -Os/-O0 及 `-Xclang -mframe-pointer=all` 下仍用 [sp]。
+      结论写入 README §8 / docs/TOOLS.md §10；确认不存在“禁用帧指针优化”的可用开关
+- [x] **arm-none-eabi-gcc 全量验证**：新增 `tests/compile/matrix-gcc.ps1`（CubeIDE 12.3.1 自带路径，`-GccPath` 可覆盖）；
+      M0/M0+/M3/M4/M7 × 7 源文件 = **35/35**，零警告；修复 GCC 兼容问题：
+      `.syntax unified`（Thumb-16 下的 adds/subs）、FPU clobber 列表逗号、GCC 别名/未用参数警告、`ASYNC_FLAG_*` 简化
+- [x] **时间戳三域竞争修复**：改为 seqlock（ISR seq 奇偶 + 屏障 + 64 位软件时钟追加），读者重试 ≤8；
+      任务上下文兜底用临界区保证单调，ISR 上下文兜底置 valid=false；新增 `Async_TimeGetStats/ResetStats` 诊断计数
+- [x] **host 测试扩充**：159 checks，含旧方案回退复现、读者重试单调、bit[16:31]→bit[32:64] 进位、fallback/统计
+- [x] **QEMU 运行级测试**：
+      - `tests/qemu/an385_lib`：堆/静态 TCB 创建→派发→自然退出→系统任务经 SysTick 恢复；PASS（3 任务）
+      - `tests/qemu/an385_time`：SysTick 打断下 30273882 次读取，0 回退/0 无效/1250 重试/0 兜底/3003 tick；PASS
+      - 修复调度循环恢复点：GCC 循环旋转会把 `&&begin` 合并到 WFI 块，测试用 SysTick 唤醒；经验写入 TOOLS §4.4
+- [x] **真机 DWT 实测（RAM 加载，不写 Flash）**：新增 `tests/bench/h750` 一键脚本 + GDB 批处理；
+      STM32H750 @HSI 64MHz：每 1ms tick 64000 cycles；`Async_Now()` min242/avg248 cycles；TIM2 ISR min177/max223；
+      596397 次读取 0 回退/0 兜底/2101 重试。踩坑（VTOR、DWT->LAR 解锁、完成断点、恢复原固件复位向量）写入 TOOLS §9
+- [x] **调试友好性**：新增公开 `Async_GetDebugInfo()`（任务/队列/定时器/tick/时间戳计数）、内部弱符号
+      `Async_DebugHook(event,a,b)`、`Async_TimeGetStats()`；GDB 直接观察 `async_kernel`；文档 TOOLS §12
+- [x] **文档全量更新**：README/README.en 增加实测表、时间戳章节、调试章节、GCC/矩阵/QEMU/硬件命令；
+      docs/TOOLS.md 新增 §9 真机 DWT、§10 帧指针约束、§11 三域竞争、§12 调试友好性
+
+**最终测试结果**
+- host：159 checks, 0 failed
+- GCC 矩阵：35/35；Zig/clang 矩阵：30/30
+- QEMU：an385 骨架 PASS、an385_lib PASS、an385_time PASS（0 回退）
+- STM32H750 DWT 基准：PASS（0 回退、0 兜底；Async_Now 242/248 cycles、ISR 177–223、tick 64000 cycles）
+
+**待完成**
+- [ ] v2.1：每协程独立栈 + 切换保存/恢复 SP，以运行级验证 Async_Wait/Yield 挂起-恢复（当前 QEMU 调度测试只覆盖不挂起任务）
+- [ ] `examples/STM32H750VBTX` 迁移到 v2；CI 接入；legacy 清理；v2 合入 main

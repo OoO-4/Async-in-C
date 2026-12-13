@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_internal.h
  * @brief 内核内部定义（不对应用公开）。测试代码可包含本文件以便单测纯逻辑。
  */
@@ -12,7 +12,7 @@
 #if defined(__arm__) || defined(__thumb__) || defined(__ARM_ARCH)
 
 #if defined(__ARM_FP) && (__ARM_FP > 0)
-#define ASYNC_CLOBBER_FPU "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", \
+#define ASYNC_CLOBBER_FPU , "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", \
                           "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"
 #else
 #define ASYNC_CLOBBER_FPU
@@ -21,7 +21,7 @@
 /* 强制编译器把所有可失联寄存器落栈（只保留帧指针 r7）。 */
 #define ASYNC_CLOBBER_ALL                                                   \
     "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r11",      \
-        "r12", "r14", ASYNC_CLOBBER_FPU "memory"
+        "r12", "r14" ASYNC_CLOBBER_FPU, "memory"
 
 static inline void Async_ClobberRegisters(void)
 {
@@ -107,11 +107,10 @@ static inline void AsyncList_Remove(AsyncTcb *node)
 
 /* ---------------- 内核对象 ---------------- */
 
-typedef struct {
-    unsigned alloc : 1; /* 协程入口需要分配堆帧 */
-    unsigned free : 1;  /* 协程退出需要释放堆帧 */
-    unsigned run : 1;   /* 本次进入需要运行函数体 */
-} AsyncCoroutineFlags;
+/* 协程入口/退出标志（与 public async_coroutine.h 的 ASYNC_SCOPE_* 位定义一致） */
+#define ASYNC_FLAG_ALLOC 0x1u /* 入口需要分配堆帧 */
+#define ASYNC_FLAG_FREE 0x2u  /* 退出需要释放堆帧 */
+#define ASYNC_FLAG_RUN 0x4u   /* 本次进入需要运行函数体 */
 
 typedef struct AsyncTimer AsyncTimer;
 typedef struct AsyncTimerQueue AsyncTimerQueue;
@@ -123,10 +122,13 @@ typedef struct {
 
     /* 以下三项被 Thumb-1 汇编按固定偏移访问，必须保持在 124 字节以内。 */
     AsyncTcb *running;
-    AsyncReg stack_base;  /* 异步帧迁移基准 */
-    AsyncCoroutineFlags flags;
+    AsyncReg stack_base; /* 异步帧迁移基准 */
+    unsigned flags;      /* 协程入口/退出标志（ASYNC_FLAG_*） */
 
-    AsyncTime next_tick;
+    volatile uint32_t time_seq;       /* 时间戳 seqlock 序号（奇数=正在更新） */
+    volatile uint32_t time_retries;   /* 时间戳读取重试计数（调试） */
+    volatile uint32_t time_fallbacks; /* 时间戳兜底计数（调试） */
+
     size_t timer_freq_khz;
     size_t timer_cycle;
     volatile uint16_t *timer_cnt;
@@ -152,6 +154,16 @@ typedef struct {
 } AsyncKernel;
 
 extern AsyncKernel async_kernel;
+
+/* ---------------- 调试跟踪（弱符号，默认空实现） ---------------- */
+
+/**
+ * @brief 内部调试跟踪钩子：在任务切换/退出等关键点被调用，默认空实现。
+ *
+ * 调试固件可定义同名强符号覆盖它（例如打印 event + a/b 参数），用于定位
+ * 调度异常；不参与公开 API。开销：每事件一次空函数调用（可被链接器内联删除）。
+ */
+void Async_DebugHook(uint32_t event, uint32_t a, uint32_t b);
 
 /* ---------------- 调度器内部接口 ---------------- */
 
