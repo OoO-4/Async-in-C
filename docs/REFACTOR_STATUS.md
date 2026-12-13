@@ -1,4 +1,4 @@
-# v2 重构进度记录
+﻿# v2 重构进度记录
 
 > 规则：约每 10 分钟更新一次「已完成 / 待完成 / 问题记录」。分支：`refactor/v2`（基线 `main`）。
 
@@ -153,7 +153,7 @@ powershell -File tests\compile\matrix.ps1
       - `tests/qemu/an385_lib`：堆/静态 TCB 创建→派发→自然退出→系统任务经 SysTick 恢复；PASS（3 任务）
       - `tests/qemu/an385_time`：SysTick 打断下 30273882 次读取，0 回退/0 无效/1250 重试/0 兜底/3003 tick；PASS
       - 修复调度循环恢复点：GCC 循环旋转会把 `&&begin` 合并到 WFI 块，测试用 SysTick 唤醒；经验写入 TOOLS §4.4
-- [x] **真机 DWT 实测（RAM 加载，不写 Flash）**：新增 `tests/bench/h750` 一键脚本 + GDB 批处理；
+- [x] **真机 DWT 实测（RAM 加载，不写 Flash）**：新增 `examples/bench/h750` 一键脚本 + GDB 批处理；
       STM32H750 @HSI 64MHz：每 1ms tick 64000 cycles；`Async_Now()` min242/avg248 cycles；TIM2 ISR min177/max223；
       596397 次读取 0 回退/0 兜底/2101 重试。踩坑（VTOR、DWT->LAR 解锁、完成断点、恢复原固件复位向量）写入 TOOLS §9
 - [x] **调试友好性**：新增公开 `Async_GetDebugInfo()`（任务/队列/定时器/tick/时间戳计数）、内部弱符号
@@ -202,3 +202,15 @@ powershell -File tests\compile\matrix.ps1
 - [ ] 引入 FreeRTOS-Kernel（已获取 commit f388a5c）做同逻辑对比
 - [ ] examples 迁移到 v2（当前 STM32H750 示例仍 v1）
 - [ ] 文档补真实 DWT/占用数据；CI；legacy 清理
+
+## 2026-12-13 18:05–18:45（第五轮：FreeRTOS 对比基准、examples 迁移、占用对比）
+
+- [x] FreeRTOS-Kernel f388a5c 裁剪 vendor 到 `third_party/FreeRTOS-Kernel`（README/LICENSE/来源记录）
+- [x] `examples/bench/h750`：Async v2.2 DWT 基准（任务切换/条件/延时/组合等待、Cache 开/关）
+- [x] `examples/bench/freertos_h750`：FreeRTOS 同逻辑基准（ARM_CM7/r0p1 + heap_4）
+- [x] 原 `tests/bench` 两个基准迁移到 `examples/bench`，文档/脚本路径同步更新
+- [x] 统一 heap 16 KiB / 任务栈 ~1 KiB 后记录占用：
+      Async `.text 4696 / .data 4 / .bss 17288`；FreeRTOS `.text 6160 / .data 12 / .bss 16768`
+- [x] examples/README 说明 RAM 加载、GDB 结果读取、当前 ST-LINK 状态
+- [ ] 待 ST-LINK 重新插拔：跑两个真机基准、补真实 DWT 数据
+- [ ] 待完成：FreeRTOS 基准 run 脚本实机验证、QEMU 功能校验、STM32H750 示例 v2 迁移、最终 tag

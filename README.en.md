@@ -1,4 +1,4 @@
-# Async-in-C
+﻿# Async-in-C
 
 English | [简体中文](README.md)
 
@@ -53,7 +53,7 @@ port/host/       host port for unit tests
 tests/host/      219 host checks
 tests/compile/   GCC matrix 35/35 and Zig/clang matrix 30/30
 tests/qemu/      board harness / scheduler+waits runtime (GCC + Zig) / timestamp race
-tests/bench/     STM32H750 DWT benchmark (switch/waits/cache on-off)
+examples/bench/     STM32H750 DWT benchmark (switch/waits/cache on-off)
 tools/           toolchain installer, ST-LINK debug script
 examples/        STM32H750 example (still v1, migration in progress)
 legacy/          v1 sources for reference
@@ -116,6 +116,18 @@ Async_TaskCreateStatic(&tcb, stack, sizeof(stack), task_fn);
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
 | HW DWT/footprint/FreeRTOS | retest pending ST-LINK recovery | benchmark firmware updated (cache on/off, four cost classes) |
 
+
+### 6.1 RAM/ROM footprint (same 16 KiB heap, 1 KiB task stacks, Cortex-M7)
+
+| Item | Async v2.2 | FreeRTOS same logic |
+| --- | --- | --- |
+| `.text` | 4696 B | 6160 B |
+| `.data` | 4 B | 12 B |
+| `.bss` | 17288 B | 16768 B |
+| Total | 21988 B | 22940 B |
+
+> Measured with `arm-none-eabi-size` on RAM-loaded ELFs; application logic is close but not identical.
+> Hardware timing (cache on/off, four wait classes) pending ST-LINK recovery.
 ## 6. Timestamp: lock-free 3-domain multi-read
 
 Long-term bits[63:32], software-fast bits[31:16], hardware bits[15:0].
@@ -146,7 +158,7 @@ powershell -File tests\compile\matrix-gcc.ps1
 .\tests\qemu\an385_lib\run.ps1        # GCC
 .\tests\qemu\an385_lib\run-zig.ps1    # Zig/clang
 .\tests\qemu\an385_time\run.ps1
-.\tests\bench\h750\run.ps1            # hardware (after ST-LINK recovery)
+.\examples\bench\h750\run.ps1            # hardware (after ST-LINK recovery)
 ```
 
 Branching: `refactor/v2.2` (current), `refactor/v2` (previous), `main` (v1).

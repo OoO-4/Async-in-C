@@ -48,7 +48,7 @@ volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4
 
 /* ---------------- 堆（每任务私有栈来自堆） ---------------- */
 
-static uint8_t g_heap[64u * 1024u] __attribute__((aligned(8)));
+static uint8_t g_heap[16u * 1024u] __attribute__((aligned(8)));
 static size_t g_heap_used;
 
 void *malloc(size_t size)

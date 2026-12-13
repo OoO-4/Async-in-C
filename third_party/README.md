@@ -1,4 +1,4 @@
-# Third-party components
+﻿# Third-party components
 
 ## FreeRTOS-Kernel
 
@@ -10,4 +10,4 @@
   - `portable/GCC/ARM_CM7/r0p1/` (STM32H750 benchmark)
   - `portable/GCC/ARM_CM3/` (optional QEMU functional check)
   - `portable/MemMang/heap_4.c`
-- Used only by `tests/bench/freertos_h750` for same-logic performance/footprint comparison.
+- Used only by `examples/bench/freertos_h750` for same-logic performance/footprint comparison.

@@ -1,0 +1,12 @@
+﻿DWT benchmark on STM32H750 (Cortex-M7, HSI 64MHz, RAM load; flash untouched)
+  gdbserver            : C:\Program Files\ST\STM32CubeIDE_1.15.1\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.stlink-gdb-server.win32_2.1.300.202403291623\tools\bin\ST-LINK_gdbserver.exe
+  gcc                  : arm-none-eabi-gcc.exe (GNU Tools for STM32 12.3.rel1.20240306-1730) 12.3.1 20230626
+  original reset PC    : 0x08001581  (restored before detach)
+  result magic         : 0x44575442  (0x44575442 = DWTB)
+  CFSR                 : 0x00000000
+  cycles per 1ms tick  : 64000  (DWT CYCCNT; == CPU MHz if TIM2 clock == CPU clock)
+  Async_Now()          : min 242 / avg 248 cycles
+  TIM2 ISR             : min 177 / max 223 cycles
+  monotonic reads      : 596397  rollbacks=0  max_back_lsb=0
+  seqlock retries      : 2101   fallbacks=0
+  ticks                : 2556

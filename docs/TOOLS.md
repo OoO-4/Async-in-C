@@ -108,7 +108,7 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、asyncFast、静态 TCB、迁移任务、DebugInfo | ✅ PASS |
 | **QEMU 调度/等待运行（Zig/clang）** | `.\tests\qemu\an385_lib\run-zig.ps1` | 同一测试逻辑，clang 代码生成（验证挂起路径不依赖编译器局部变量寻址） | ✅ PASS |
 | **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4900 万读，0 回退） |
-| **L3 真机 DWT/占用基准** | `.\tests\bench\h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待耗时、时间戳单调性 | ⏳ 固件已更新；ST-LINK 当前 USB 通信异常，待复测（§9） |
+| **L3 真机 DWT/占用基准** | `.\examples\bench\h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待耗时、时间戳单调性 | ⏳ 固件已更新；ST-LINK 当前 USB 通信异常，待复测（§9） |
 | **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 之前实测通过（§8） |
 
 **v2.2 架构变更（重要）**
@@ -235,7 +235,7 @@ powershell -File tests\compile\matrix-gcc.ps1
 
 # 真机（ST-LINK + STM32H750，见 §8/§9）
 .\tools\debug-h750.ps1
-.\tests\bench\h750\run.ps1
+.\examples\bench\h750\run.ps1
 .\tools\debug-h750.ps1 -GdbArgs '-batch','-ex','info registers pc sp','-ex','detach'
 ```
 
@@ -302,9 +302,9 @@ arm-none-eabi-gdb examples/STM32H750VBTX/Debug/AsyncRunningTime.elf -ex "target 
 ### 9.2 一键运行
 
 ```powershell
-.\tests\bench\h750\run.ps1
+.\examples\bench\h750\run.ps1
 # 指定 gdb server 端口 / 超时
-.\tests\bench\h750\run.ps1 -Port 61234 -TimeoutSeconds 120
+.\examples\bench\h750\run.ps1 -Port 61234 -TimeoutSeconds 120
 ```
 
 脚本流程：构建 `bench.elf` → 起 `ST-LINK_gdbserver`（connect under reset）→ GDB `load` 到 RAM →
@@ -420,12 +420,12 @@ gcc = 'C:\Program Files\ST\STM32CubeIDE_1.15.1\STM32CubeIDE\plugins\com.st.stm32
 | 全局 `async_kernel`（非 static） | GDB 直接看 `current_time`、`time_seq`、`running`、`ready_head` 等 |
 | 内部弱符号 `Async_DebugHook(event, a, b)` | 调试固件定义强符号即可跟踪任务退出/切换事件（默认空实现） |
 | `AsyncPanicHook` / HardFault 下 CFSR dump | 致命错误定位 |
-| DWT CYCCNT 插桩 | 测 `Async_Now`、ISR、tick 周期（`tests/bench/h750`） |
+| DWT CYCCNT 插桩 | 测 `Async_Now`、ISR、tick 周期（`examples/bench/h750`） |
 
 GDB 工作流建议（RAM 加载，零 Flash 风险）：
 
 1. `.\tools\debug-h750.ps1` 起 server + GDB；
-2. `load tests\bench\h750\bench.elf`（或任意 ELF）→ `set $sp` / `set $pc`；
+2. `load examples\bench\h750\bench.elf`（或任意 ELF）→ `set $sp` / `set $pc`；
 3. 断点优先用**完成标志函数**（如 `break bench_done`）而不是 sleep+interrupt；
 4. 结束后恢复 Flash 复位向量再 `detach`；
 5. 看时间戳问题先读 `Async_TimeGetStats()` 和 `async_kernel.time_seq`（奇数=ISR 更新中），再下断点看 `current_time`。
@@ -438,7 +438,7 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 
 ## 13. v2.2 真机基准固件更新（2026-12-13）
 
-`tests/bench/h750` 已改为验证 v2.2 调度器，而不是只测时间戳：
+`examples/bench/h750` 已改为验证 v2.2 调度器，而不是只测时间戳：
 
 - 每任务私有栈（固件内 64 KiB 堆），创建 bench/peer/notifier 任务；
 - 同一固件跑两遍：**Cache 关（复位默认）→ 打开 I/D-Cache**；
@@ -456,7 +456,7 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 需重新插拔 USB 后执行：
 
 ```powershell
-.\tests\bench\h750\run.ps1
+.\examples\bench\h750\run.ps1
 ```
 
 注意：
@@ -468,3 +468,17 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 **帧指针约束更新**：v2.2 挂起路径不再依赖局部变量 r7 相对寻址，因为每个任务有独立栈，
 挂起宏保存 SP/FP/PC；`-fno-omit-frame-pointer` 仍需保留（挂起宏用 r7 保存协程帧）。
 §10 中关于 clang/Zig 的旧结论仅适用于 v2.1；v2.2 已用 Zig/clang 构建并跑通 QEMU 调度/等待测试。
+
+### 13.1 RAM/ROM 同逻辑对比（2026-12-13，arm-none-eabi-size）
+
+统一条件：Cortex-M7、RAM 加载、heap 均 16 KiB、任务栈约 1 KiB、Cache 配置相同。
+
+| 项 | Async v2.2（`examples/bench/h750`） | FreeRTOS（`examples/bench/freertos_h750`） |
+| --- | --- | --- |
+| `.text` | 4696 B | 6160 B |
+| `.data` | 4 B | 12 B |
+| `.bss`（含 16 KiB heap） | 17288 B | 16768 B |
+| 合计 | 21988 B | 22940 B |
+
+说明：两者应用逻辑接近（Async 版额外含时间戳单调性统计）；FreeRTOS 版含 SysTick/FPU port 代码。
+该表是 ROM/RAM 量级对比，真机耗时仍需 ST-LINK 恢复后由两个 `run.ps1` 采集。

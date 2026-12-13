@@ -79,7 +79,7 @@ foreach ($source in $sources) {
 
 $linkFlags = @('-mcpu=cortex-m7', '-mthumb', '-mfloat-abi=softfp', '-mfpu=fpv5-d16', '-nostdlib') + $objects + @(
     '-Wl,-e,Reset_Handler',
-    ('-Wl,-T,' + (Join-Path $repoRoot 'tests\bench\h750\link_ram.ld')),
+    ('-Wl,-T,' + (Join-Path $repoRoot 'examples\bench\h750\link_ram.ld')),
     '-Wl,--gc-sections', '-Wl,-z,max-page-size=4', '-o', $elfPath, '-lgcc'
 )
 Write-Host '[build] link freertos.elf'

@@ -220,7 +220,7 @@ int main(void)
     __DSB();
     __ISB();
     g_tick_entry = dwt_now();
-    (void)xTaskCreate(bench_task, "bench", 512, NULL, 2, NULL);
+    (void)xTaskCreate(bench_task, "bench", configMINIMAL_STACK_SIZE, NULL, 2, NULL);
     vTaskStartScheduler();
     g_result.magic = 0x0BAD0002u;
     for (;;) {

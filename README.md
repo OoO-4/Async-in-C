@@ -1,4 +1,4 @@
-# Async-in-C
+﻿# Async-in-C
 
 [English](README.en.md) | 简体中文
 
@@ -50,7 +50,7 @@ port/host/       主机仿真移植层
 tests/host/      host 单元测试（219 checks）
 tests/compile/   GCC 矩阵（35/35）与 Zig/clang 矩阵（30/30）
 tests/qemu/      an385 骨架 / an385_lib 调度运行（GCC + Zig 两套）/ an385_time 时间戳
-tests/bench/     STM32H750 DWT 基准（任务切换/条件/延时/组合等待 + Cache 开关）
+examples/bench/     STM32H750 DWT 基准（任务切换/条件/延时/组合等待 + Cache 开关）
 tools/           工具链安装、ST-LINK 调试脚本
 examples/        STM32H750 示例（当前仍为 v1，迁移中）
 legacy/          v1 实现（参考用，待移除）
@@ -138,6 +138,18 @@ Async_TaskCreateStatic(&tcb, stack, sizeof(stack), task_fn);
 | QEMU 板级骨架 | `.\tests\qemu\an385\run.ps1` | PASS |
 | 真机 DWT/占用/FreeRTOS | 待 ST-LINK 恢复后复测 | 基准固件已更新（Cache 开/关、四类耗时） |
 
+
+### 6.1 RAM/ROM 占用对比（同 heap 16 KiB、任务栈 1 KiB、Cortex-M7）
+
+| 项 | Async v2.2 | FreeRTOS 同逻辑 |
+| --- | --- | --- |
+| `.text` | 4696 B | 6160 B |
+| `.data` | 4 B | 12 B |
+| `.bss` | 17288 B | 16768 B |
+| 合计 | 21988 B | 22940 B |
+
+> 由 `arm-none-eabi-size` 统计 RAM 加载 ELF；两者应用逻辑接近但非逐指令相同。
+> 真机耗时（Cache 开/关、四类等待）待 ST-LINK 恢复后补测。
 ## 7. 时间戳：无锁三域多读（无回退）
 
 时间戳由长期域 bit[63:32]、软件高速域 bit[31:16]、硬件域 bit[15:0] 组成。
@@ -178,7 +190,7 @@ powershell -File tests\compile\matrix-gcc.ps1      # GCC 35/35
 .\tests\qemu\an385_time\run.ps1
 
 # 真机（ST-LINK 恢复后）：RAM 加载，不写 Flash
-.\tests\bench\h750\run.ps1
+.\examples\bench\h750\run.ps1
 .\tools\debug-h750.ps1
 ```
 
