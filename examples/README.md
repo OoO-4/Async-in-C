@@ -17,6 +17,15 @@
 .\examples\bench\h750\run.ps1       # 需 ST-LINK + 目标板
 ```
 
+## `bench/h750_stack` — 共享栈 DTCM vs D-Cache
+
+- 同一 `asyncFast`/共享栈运行时，分别使用 AXI SRAM 栈（受 D-Cache 影响）和 DTCM 栈
+  （0x20020000，不经过 D-Cache）；
+- 测快速任务切换、`async` 自动堆帧入口/出口、GCC 内嵌函数跳板等待路径；
+- 同时验证 AXI+D-Cache 下栈上跳板需要 clean/invalidate，DTCM 下无需维护；
+- 运行：`.\examplesench\h750_stackun.ps1 -Stack axi` / `-Stack dtcm`；
+- 详细数据见该目录 `RESULT.md`。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4，见 `third_party/FreeRTOS-Kernel`）；

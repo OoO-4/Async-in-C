@@ -1,0 +1,10 @@
+﻿H750 shared-stack benchmark: AXI stack top=0x2407FFC8
+  CPU cycles/tick      : 64000
+  TIM2 ISR min/max     : 44 / 147
+  cache CCR [off/on]   : 0x00040200 / 0x00070200
+  fast/async Yield     : 242 / 74 cycles
+  async frame entry+exit: 1191 / 314 cycles
+  nested trampoline    : 2968 / 1029 cycles
+  trampoline hits      : 1 / 1   status: 9 / 9
+  trampoline maintain  : 0 / 91 cycles
+  ticks                : 73

@@ -1,0 +1,18 @@
+﻿0x08001580 in ?? ()
+Loading section .isr_vector, size 0xb4 lma 0x24000000
+Loading section .text, size 0x1250 lma 0x240000b4
+Loading section .data, size 0x4 lma 0x24001304
+Start address 0x240000bc, load size 4872
+Transfer rate: 148 KB/sec, 1624 bytes/write.
+STACK_TOP=20020000
+Breakpoint 1 at 0x24000774: file C:\Users\32655\Desktop\Github\Async-in-C-\examples\bench\h750_stack\main.c, line 342.
+Breakpoint 2 at 0x240003ec: file C:\Users\32655\Desktop\Github\Async-in-C-\examples\bench\h750_stack\main.c, line 113.
+MAGIC=44575442
+0x24040000 <g_result>:	0x44575442	0x00000000	0x0000fa00	0x0000002c
+0x24040010 <g_result+16>:	0x0000008d	0x2001ffc8	0x00040200	0x00070200
+0x24040020 <g_result+32>:	0x000000f0	0x0000004c	0x00000463	0x00000149
+0x24040030 <g_result+48>:	0x00000ae0	0x00000420	0x00000001	0x00000001
+0x24040040 <g_result+64>:	0x00000009	0x00000009	0x00000049	0x08001581
+RES magic=44575442 cfsr=00000000 cpu=64000 isr_min=44 isr_max=141 stack=2001ffc8 cc0=00040200 cc1=00070200 fast0=240 fast1=76 frame0=1123 frame1=329 tramp0=2784 tramp1=1056 hits0=1 hits1=1 status0=9 status1=9 ticks=73 orig_pc=08001581 maint0=0 maint1=0
+[Inferior 1 (Remote target) detached]
+

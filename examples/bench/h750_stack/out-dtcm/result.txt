@@ -1,0 +1,10 @@
+﻿H750 shared-stack benchmark: DTCM stack top=0x2001FFC8
+  CPU cycles/tick      : 64000
+  TIM2 ISR min/max     : 44 / 141
+  cache CCR [off/on]   : 0x00040200 / 0x00070200
+  fast/async Yield     : 240 / 76 cycles
+  async frame entry+exit: 1123 / 329 cycles
+  nested trampoline    : 2784 / 1056 cycles
+  trampoline hits      : 1 / 1   status: 9 / 9
+  trampoline maintain  : 0 / 0 cycles
+  ticks                : 73
