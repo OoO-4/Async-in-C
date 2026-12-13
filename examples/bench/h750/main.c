@@ -266,34 +266,34 @@ static bool cond_never(size_t index, size_t user)
     return false;
 }
 
-async(void, peer_yield, (void))
+Async(void, peer_yield, (void))
 {
     while (!g_peer_stop) {
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, yield_worker, (void))
+Async(void, yield_worker, (void))
 {
     while (!g_yield_stop) {
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, notifier_once, (void))
+Async(void, notifier_once, (void))
 {
     Async_Notify(&g_subject_notify);
 }
-async_end
+AsyncEnd
 
-async(void, notifier_delayed, (void))
+Async(void, notifier_delayed, (void))
 {
     Async_WaitFor(&g_wait_combo_delay, Async_Ms(1));
     Async_Notify(&g_subject_combo);
 }
-async_end
+AsyncEnd
 
 /* ---------------- 测量 ---------------- */
 
@@ -317,7 +317,7 @@ static void measure_now_cycles(volatile uint32_t *out_min, volatile uint32_t *ou
 /* 两任务 ping-pong Yield：总周期 / (2*N) = 单次切换平均周期。
  * 含挂起的函数本身也必须是 async：入口会把它的整段调用帧自动迁移到堆，
  * 这样挂起期间其局部变量/返回地址不会留在共享栈上。 */
-async(void, measure_yield, (volatile uint32_t *out))
+Async(void, measure_yield, (volatile uint32_t *out))
 {
     g_peer_stop = 0;
     uint32_t c0 = dwt_now();
@@ -329,9 +329,9 @@ async(void, measure_yield, (volatile uint32_t *out))
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     *out = total / (2u * YIELD_N);
 }
-async_end
+AsyncEnd
 
-async(void, measure_notify, (volatile uint32_t *out))
+Async(void, measure_notify, (volatile uint32_t *out))
 {
     if (Async_TaskCreate(notifier_once) != ASYNC_OK) {
         *out = 0;
@@ -342,17 +342,17 @@ async(void, measure_notify, (volatile uint32_t *out))
     *out = dwt_now() - c0;
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
 }
-async_end
+AsyncEnd
 
-async(void, measure_timeout, (volatile uint32_t *out))
+Async(void, measure_timeout, (volatile uint32_t *out))
 {
     uint32_t c0 = dwt_now();
     Async_WaitFor(&g_wait_timeout, Async_Ms(2));
     *out = dwt_now() - c0;
 }
-async_end
+AsyncEnd
 
-async(void, measure_combined, (volatile uint32_t *out))
+Async(void, measure_combined, (volatile uint32_t *out))
 {
     if (Async_TaskCreate(notifier_delayed) != ASYNC_OK) {
         *out = 0;
@@ -363,9 +363,9 @@ async(void, measure_combined, (volatile uint32_t *out))
     *out = dwt_now() - c0;
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
 }
-async_end
+AsyncEnd
 
-async(void, measure_yield_n, (volatile uint32_t *out, uint32_t n))
+Async(void, measure_yield_n, (volatile uint32_t *out, uint32_t n))
 {
     g_yield_stop = 0u;
     for (uint32_t i = 1u; i < n; ++i) {
@@ -381,7 +381,7 @@ async(void, measure_yield_n, (volatile uint32_t *out, uint32_t n))
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     *out = total / (rounds * n);
 }
-async_end
+AsyncEnd
 
 #define TIMER_BENCH_N 32u
 static AsyncTimerQueue g_timer_queue;
@@ -459,7 +459,7 @@ static void measure_timer_ops(uint32_t pass)
     g_result.timer_exp[pass] = sum_exp / (total_expired ? total_expired : 1u);
 }
 
-async(void, measure_delay_jitter, (volatile uint32_t *out_min, volatile uint32_t *out_max))
+Async(void, measure_delay_jitter, (volatile uint32_t *out_min, volatile uint32_t *out_max))
 {
     uint32_t lo = 0xFFFFFFFFu;
     uint32_t hi = 0u;
@@ -473,7 +473,7 @@ async(void, measure_delay_jitter, (volatile uint32_t *out_min, volatile uint32_t
     *out_min = lo;
     *out_max = hi;
 }
-async_end
+AsyncEnd
 
 static void measure_pass(uint32_t pass)
 {
@@ -514,7 +514,7 @@ static void measure_pass(uint32_t pass)
 
 /* ---------------- 主任务 ---------------- */
 
-async(void, bench_task, (void))
+Async(void, bench_task, (void))
 {
     /* 结果区是 NOLOAD：先保留 main 已写的字段，再清零其余 */
     uint32_t saved_cpu = g_result.cpu_khz;
@@ -555,7 +555,7 @@ async(void, bench_task, (void))
     __DSB();
     bench_done();
 }
-async_end
+AsyncEnd
 
 static void entry(void)
 {

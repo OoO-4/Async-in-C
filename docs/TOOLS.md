@@ -105,7 +105,7 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | **L2 GCC 编译矩阵** | `powershell -File tests\compile\matrix-gcc.ps1` | 7 个源文件 × 5 内核（M0/M0+/M3/M4/M7） | ✅ 35/35（arm-none-eabi-gcc 12.3.1） |
 | **L2 Zig/clang 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核 | ✅ 30/30 |
 | **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路 | ✅ PASS |
-| **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、静态 TCB、`async` 帧迁移、`asyncFast` 嵌套 LIFO、DebugInfo | ✅ PASS |
+| **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、静态 TCB、`Async` 帧迁移、`AsyncFast` 嵌套 LIFO、DebugInfo | ✅ PASS |
 | **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4400 万读，0 回退） |
 | **L3 真机 DWT/耗时/占用** | `.\examples\bench\h750\run.ps1` / `.\examples\bench\freertos_h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待、FreeRTOS 同逻辑对比 | ✅ 实测完成（§13.2） |
 | **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 实测通过（§8） |
@@ -115,14 +115,14 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 - **async**：入口按 `stack_base - sp` 的实际帧大小 `malloc` 精确堆帧并拷贝，SP 回到共享栈
   边界；挂起只保存 FP/PC/SP；退出把帧拷回原栈位置、free 并恢复 FP/SP。
   这样多个挂起任务各自持有精确大小的堆帧，不需要每任务固定栈。
-- **asyncFast**：不分配/不迁移；入口记录共享栈位置并下移边界，退出恢复；严格要求 **LIFO**。
+- **AsyncFast**：不分配/不迁移；入口记录共享栈位置并下移边界，退出恢复；严格要求 **LIFO**。
   调度器在 `AsyncScheduler_NextRunnable` 中暂缓 `fast != fast_top` 的任务，避免覆盖共享栈。
-- 挂起宏必须直接位于 `async`/`asyncFast` 函数体内（或调用链中的另一个 `async` 函数内）；
+- 挂起宏必须直接位于 `Async`/`AsyncFast` 函数体内（或调用链中的另一个 `Async` 函数内）；
   放普通函数里时普通函数帧不会被迁移，挂起后会被其他任务覆盖（基准中四个测量函数已因此
-  改为 `async`）。
+  改为 `Async`）。
 - 中断侧 Notify 只置 `pending` + 推无锁唤醒环；调度器/等待链表/定时器全部任务上下文操作。
 
-**运行级编译器边界（重要）**：`async` 帧迁移依赖编译器把协程局部变量按 r7 帧指针寻址。
+**运行级编译器边界（重要）**：`Async` 帧迁移依赖编译器把协程局部变量按 r7 帧指针寻址。
 实测（`tests/compile/fp_probe.c`，见 §10）：
 
 | 编译器/选项 | 局部变量寻址 |
@@ -132,10 +132,10 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 | Zig/clang `-Os/-O0 -fno-omit-frame-pointer`（含 `-Xclang -mframe-pointer=all`） | `[sp]` |
 
 因此：
-1. **GCC**：完整 QEMU 运行测试通过（含 `async` 迁移、`asyncFast` LIFO）；
-2. **Zig/clang**：只能通过编译矩阵；`async` 帧迁移运行路径**不支持**（恢复后局部变量失效）。
+1. **GCC**：完整 QEMU 运行测试通过（含 `Async` 迁移、`AsyncFast` LIFO）；
+2. **Zig/clang**：只能通过编译矩阵；`Async` 帧迁移运行路径**不支持**（恢复后局部变量失效）。
    未提供 Zig/clang 运行测试脚本，避免误报；
-3. `asyncFast` 不迁移帧，理论上编译可移植，但尚未做 clang/Zig 运行验证。
+3. `AsyncFast` 不迁移帧，理论上编译可移植，但尚未做 clang/Zig 运行验证。
 
 ### 4.1 编译矩阵（Zig/clang）
 
@@ -363,9 +363,9 @@ RES magic=44575442 cfsr=00000000 cpu_khz=64000 now_min=242 now_avg=248 isr_min=1
   `-fno-omit-frame-pointer` 只是维护 r7 链（内核 `AsyncPort_ReadFP()` 依赖它），
   GCC 在此探针上恰好把局部变量放 r7，clang/Zig 无论 `-Os/-O0/-mframe-pointer=all` 都放 SP；
 - Zig 的 `cc` 直接传 `-mframe-pointer=all` 会报 unknown argument，必须 `-Xclang -mframe-pointer=all`（本机 Zig 0.14.0-dev）；
-- **v2.3 结论**：`async` 自动堆帧迁移**仍然依赖**局部变量/帧按 r7 寻址，因此 GCC 可运行，
-  Zig/clang 只能编译；`asyncFast` 不迁移帧，不受此条限制但尚未做 clang/Zig 运行验证。
-  `-fno-omit-frame-pointer` 对 `async` 是运行正确性的前提，不只是维护帧链。
+- **v2.3 结论**：`Async` 自动堆帧迁移**仍然依赖**局部变量/帧按 r7 寻址，因此 GCC 可运行，
+  Zig/clang 只能编译；`AsyncFast` 不迁移帧，不受此条限制但尚未做 clang/Zig 运行验证。
+  `-fno-omit-frame-pointer` 对 `Async` 是运行正确性的前提，不只是维护帧链。
 
 复现命令（PowerShell）：
 
@@ -435,7 +435,7 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 4. 结束后恢复 Flash 复位向量再 `detach`；
 5. 看时间戳问题先读 `Async_TimeGetStats()` 和 `async_kernel.time_seq`（奇数=ISR 更新中），再下断点看 `current_time`。
 
-v2.3：`async` 自动按需堆帧 + `asyncFast` 共享栈 LIFO；GCC QEMU 运行测试通过，Zig/clang 仅编译。
+v2.3：`Async` 自动按需堆帧 + `AsyncFast` 共享栈 LIFO；GCC QEMU 运行测试通过，Zig/clang 仅编译。
 上下文切换的调试可见性依赖 `Async_DebugHook` 与 `async_kernel` 字段，不是完整 RTOS 级 trace。
 
 
@@ -445,8 +445,8 @@ v2.3：`async` 自动按需堆帧 + `asyncFast` 共享栈 LIFO；GCC QEMU 运行
 
 `examples/bench/h750` 验证 v2.3 双模式调度器：
 
-- `async` 自动按需堆帧（固件内 16 KiB 堆），创建 bench/peer/notifier 任务；
-- 含挂起的测量函数本身也是 `async`，入口自动迁移其整段调用帧；
+- `Async` 自动按需堆帧（固件内 16 KiB 堆），创建 bench/peer/notifier 任务；
+- 含挂起的测量函数本身也是 `Async`，入口自动迁移其整段调用帧；
 - 同一固件跑两遍：**Cache 关（复位默认）→ 打开 I/D-Cache**；
 - 每遍测：
   - `Async_Now()` min/avg 周期；
@@ -468,9 +468,9 @@ v2.3：`async` 自动按需堆帧 + `asyncFast` 共享栈 LIFO；GCC QEMU 运行
 - M7 的 `STRD/LDRD` 对 8 字节结构有对齐要求：`AsyncTimer`/`AsyncWaitable` 已加 `aligned(8)`；
 - `AsyncWait_Finish` 在恢复后**先 clobber 再读局部变量**，避免编译器把 waitable 留在未保存寄存器；
 - `AsyncScheduler_YieldCurrent` 在"只剩自己"时先切回系统任务，否则定时器/等待队列会饿死；
-- 含挂起的普通函数必须改为 `async`，否则其栈帧不会被自动迁移（基准最初因此挂死）。
+- 含挂起的普通函数必须改为 `Async`，否则其栈帧不会被自动迁移（基准最初因此挂死）。
 
-**编译器约束**：v2.3 `async` 迁移依赖 r7 相对局部变量寻址；GCC 运行验证通过，
+**编译器约束**：v2.3 `Async` 迁移依赖 r7 相对局部变量寻址；GCC 运行验证通过，
 Zig/clang 只通过编译矩阵，运行路径明确不支持。`-fno-omit-frame-pointer` 必须保留。
 
 ### 13.1 RAM/ROM 同逻辑对比（2026-12-13，arm-none-eabi-size）

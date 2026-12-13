@@ -185,7 +185,7 @@ powershell -File tests\compile\matrix.ps1
 - [x] **每任务私有栈 API**：`Async_TaskCreateStatic(storage, stack, bytes, fn)`；`ASYNC_TASK_STACK_SIZE`。
 - [x] **时间戳**：无关中断三域多读 + 无分支记录函数；边界退化最新 tick 起点，不回退。
 - [x] **QEMU 全路径运行测试 PASS**：Yield 并发、Notify 条件等待、纯超时、组合等待、
-      asyncFast、静态 TCB、迁移任务、DebugInfo；GCC 与 Zig/clang 两种构建均 PASS。
+      AsyncFast、静态 TCB、迁移任务、DebugInfo；GCC 与 Zig/clang 两种构建均 PASS。
 - [x] **文档**：README/README.en 重写为 v2.2；TOOLS 增加双编译器/QEMU 结果、v2.2 真机基准说明。
 - [x] **真机基准固件更新**：Cache 开/关、Yield/条件/延时/组合等待 DWT 测量、时间戳单调性；
       结果块扩展；run.ps1 解析更新。
@@ -235,24 +235,24 @@ powershell -File tests\compile\matrix.ps1
       QEMU 时间戳 4892 万读 0 回退、板级骨架 PASS。
 - [x] 内核审计：src 与 include 无 IrqSave/关中断/ldrex/strex/__atomic；内核只用编译器屏障。
 
-## 2026-12-13 21:00–21:30（v2.3：恢复自动按需堆帧 + asyncFast 共享栈 LIFO）
+## 2026-12-13 21:00–21:30（v2.3：恢复自动按需堆帧 + AsyncFast 共享栈 LIFO）
 
-目标（用户确认）：async 自动按需分配栈帧；保留 asyncFast 非迁移共享栈实现（按原 v1 采用 LIFO）；
+目标（用户确认）：async 自动按需分配栈帧；保留 AsyncFast 非迁移共享栈实现（按原 v1 采用 LIFO）；
 移除 v2.2 每任务固定私有栈，以提高数据密度、内存/缓存利用并减少过大/过小分配。
 
 **已完成**
 - [x] `AsyncTcb` 精简（next/prev/frame/pc/sp/fn/fast/heap）；`AsyncTcbStorage` 仍为 12 字。
-- [x] `async` 宏恢复 v1 入口/退出机制：
+- [x] `Async` 宏恢复 v1 入口/退出机制：
       `Async_CoroutineEnter` 按 `stack_base - sp` 实际帧大小 malloc + 拷贝，SP 回到共享栈边界；
       `Async_CoroutineExit` 把堆帧拷回原栈位置、free、恢复 FP/SP。
-- [x] `asyncFast` 宏恢复共享栈非迁移入口/出口；入口记录并下移栈边界，退出恢复。
+- [x] `AsyncFast` 宏恢复共享栈非迁移入口/出口；入口记录并下移栈边界，退出恢复。
 - [x] 严格 LIFO：内核 `fast_top` 链 + 调度器暂缓非栈顶 fast 任务；退出校验 `fast_top`。
 - [x] 调度器切换 SP 规则：async/新任务使用当前共享栈边界；fast 使用保存的挂起 SP；
       系统任务使用自身快照。上下文切换不再假设每任务私有栈。
 - [x] API：`Async_TaskCreateStatic(AsyncTcbStorage*, fn)`（移除 stack 参数）；删除
       `ASYNC_TASK_STACK_SIZE`/`ASYNC_ASYNC_STACK_MARGIN`；`AsyncTcbStorage` 仍兼容。
-- [x] 挂起宏仍强制内联；普通函数含挂起不安全，基准测量函数已改为 `async` 嵌套。
-- [x] QEMU 测试新增 asyncFast 嵌套 LIFO 用例；GCC 运行测试 PASS（全部旧用例 + LIFO）。
+- [x] 挂起宏仍强制内联；普通函数含挂起不安全，基准测量函数已改为 `Async` 嵌套。
+- [x] QEMU 测试新增 AsyncFast 嵌套 LIFO 用例；GCC 运行测试 PASS（全部旧用例 + LIFO）。
 - [x] 真机重跑 Async H750 基准 PASS：Cache 关/开 = Yield 233/68、Notify 2621/1003、
       WaitFor(2ms) 188975/190953、组合 127013/127665、Async_Now 159/162 & 62/66。
 - [x] RAM/ROM 更新：Async `.text 5272 / data 4 / bss 17280`（合计 22556），FreeRTOS 22940。
@@ -262,9 +262,9 @@ powershell -File tests\compile\matrix.ps1
       QEMU harness PASS。
 
 **注意/限制**
-- `async` 每次函数入口/退出一次 malloc/free + 帧拷贝；高频嵌套 async 需评估。
-- `asyncFast` LIFO 是共享栈的固有限制；内层 fast 存活时外层被暂缓。
-- `async` 运行路径仅 GCC 验证；Zig/clang 帧迁移不支持（编译矩阵仍通过）。
+- `Async` 每次函数入口/退出一次 malloc/free + 帧拷贝；高频嵌套 async 需评估。
+- `AsyncFast` LIFO 是共享栈的固有限制；内层 fast 存活时外层被暂缓。
+- `Async` 运行路径仅 GCC 验证；Zig/clang 帧迁移不支持（编译矩阵仍通过）。
 
 ## 2026-12-13 21:35–21:50（v0.2 定版）
 
@@ -313,3 +313,16 @@ powershell -File tests\compile\matrix.ps1
 - [x] 清理内部符号：删除未用的 AsyncScheduler_StackBase、dead helper 声明；
       scheduler 内部函数改 static；协程入口/出口内部函数改 __Async_ 前缀。
 - [x] 完整回归：host 219、GCC 35/35、Zig 30/30、QEMU 调度/时间戳、RAM/Flash 测试 PASS。
+
+## 2026-12-14 00:25–01:10（v0.2.4：Async 重命名、AsyncFast/FreeRTOS RAM、Flash 保留）
+
+- [x] `async`/`asyncFast`/`async_end` 改为 `Async`/`AsyncFast`/`AsyncEnd`（v1 legacy 示例未改）；
+      QEMU/host/GCC/Zig 全部通过。
+- [x] `h750_ram -Fast` 增加 AsyncFast 共享栈水位测试：N=1/2/4/8、
+      depth=1/2/4/8、size=16/64/256/1024；结果实测 TCB 40B/任务、无迁移帧。
+- [x] 新增 `freertos_h750_ram`：heap_4 + 私有栈，N/深度/体型矩阵，
+      实测 N=4 size64 heap used 5400 B，stack alloc 176 words、high-water 134 words。
+- [x] 对比：N=4 size64 Async 896+160 B，AsyncFast 288+160 B，FreeRTOS 5400 B（含私有栈）；
+      AsyncFast 峰值 RAM 约为 FreeRTOS 的 1/10，但严格 LIFO。
+- [x] Flash 测试改为**不还原**；测试镜像保留，不操作选项字节；magic FLAS、CFSR=0。
+- [x] examples/docs/RAM_REPORT 更新；host/GCC/Zig/QEMU + H750 RAM/FreeRTOS/Flash 回归 PASS。

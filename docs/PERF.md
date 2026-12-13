@@ -2,19 +2,19 @@
 
 分支：`perf/single-thread-async` 实验，优化已合入 `v0.2`（v0.2.1 候选）。
 
-本文件记录针对 `async` 自动堆帧与调度路径的实验。字拷贝优化已合入稳定分支；
+本文件记录针对 `Async` 自动堆帧与调度路径的实验。字拷贝优化已合入稳定分支；
 删除 Yield 链表操作的实验被否决（见 §4）。
 
 ## 1. 基线（v0.2 + 新增帧测量）
 
-新增 `examples/bench/h750` 测量项：`async` 函数入口 + 出口的每调用平均周期
+新增 `examples/bench/h750` 测量项：`Async` 函数入口 + 出口的每调用平均周期
 （嵌套 async：进入时 malloc 精确帧 + 拷贝，退出时拷回 + free）。
 
 STM32H750，HSI 64 MHz，DWT CYCCNT，RAM 加载，Cache 关/开：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
-| `async` 入口+出口（每调用） | 1208 cycles（18.9 µs） | 325 cycles（5.1 µs） |
+| `Async` 入口+出口（每调用） | 1208 cycles（18.9 µs） | 325 cycles（5.1 µs） |
 | 任务切换（每 Yield） | 231 cycles | 68 cycles |
 | 条件等待唤醒 | 2981 cycles | 1006 cycles |
 
@@ -52,7 +52,7 @@ STM32H750，HSI 64 MHz，DWT CYCCNT，RAM 加载，Cache 关/开：
 尝试把 `AsyncScheduler_YieldCurrent` 中的“当前 TCB 摘除 + 插到系统任务前”删除，
 直接切到 `self->next`（保留 fast LIFO 过滤），以省两次链表操作。
 
-结果：QEMU 运行测试出现任务计数只到 38（期望 60），随后 `asyncFast` 阶段 HardFault。
+结果：QEMU 运行测试出现任务计数只到 38（期望 60），随后 `AsyncFast` 阶段 HardFault。
 原因是原实现通过“移自己到队尾 + 取队头”保证了就绪队列 head 与 FIFO 入队语义；
 直接取 `self->next` 在任务不在队头/唤醒插入尾部时会改变调度顺序，破坏等待/唤醒与
 fast LIFO 的前后关系。已完整回退。
@@ -89,11 +89,11 @@ fast LIFO 的前后关系。已完整回退。
 4. **唤醒路径**：条件等待唤醒 1996/817 cycles（本次测量），可分析 Notify→Ready→切换
    的重复检查/epoch 逻辑；
 5. **时间获取**：`Async_Now` 162/62 cycles，研究减少读取/解码路径；
-6. **应用级建议**：把挂起逻辑集中在一层 `async`/任务入口，避免高频嵌套 async 的
+6. **应用级建议**：把挂起逻辑集中在一层 `Async`/任务入口，避免高频嵌套 async 的
    malloc/free + 帧拷贝。
 
 任何优化都必须通过：host 219、GCC 35/35、Zig 30/30、QEMU an385_lib、QEMU 时间戳、
-H750 Async/FreeRTOS 基准；涉及编译器的改动需同时确认 `async` 帧迁移仍只在 GCC 上有效。
+H750 Async/FreeRTOS 基准；涉及编译器的改动需同时确认 `Async` 帧迁移仍只在 GCC 上有效。
 
 
 ## 7. 定时器队列重写（已合入 v0.2.2）
@@ -116,7 +116,7 @@ H750 Async/FreeRTOS 基准；涉及编译器的改动需同时确认 `async` 帧
 ## 8. Yield 删除链表操作的失败分析
 
 直接删除 `remove + insertBefore` 并切 `self->next` 在 QEMU 上任务计数只到 38/60，随后
-asyncFast 阶段 HardFault。原因是：
+AsyncFast 阶段 HardFault。原因是：
 - 新唤醒任务插入队尾，而 `self` 可能位于队尾；直接取 `self->next` 会先运行新唤醒任务，
   破坏原实现“移自己到队尾、取队头”的 FIFO 顺序；
 - 运行任务不在队头时，后续 Block/Exit 的 `PickNext(head)` 会选到已经运行过的任务。

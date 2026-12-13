@@ -3,22 +3,22 @@
 [English](README.en.md) | 简体中文
 
 > 用 **C 语言的同步语法**编写嵌入式异步/多任务程序：
-> **协作式调度 + async 自动按需堆帧 + asyncFast 共享栈 LIFO + 挂起点强制内联**。
+> **协作式调度 + Async 自动按需堆帧 + AsyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.3（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.4（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
 | --- | --- |
-| `async` 自动按需栈帧 | ✅ 入口按实际帧大小 malloc 精确堆帧；退出拷回并释放；无固定任务栈配置 |
-| `asyncFast` 共享栈 | ✅ 不分配/不迁移；严格 LIFO；调度器暂缓非栈顶 fast 任务 |
+| `Async` 自动按需栈帧 | ✅ 入口按实际帧大小 malloc 精确堆帧；退出拷回并释放；无固定任务栈配置 |
+| `AsyncFast` 共享栈 | ✅ 不分配/不迁移；严格 LIFO；调度器暂缓非栈顶 fast 任务 |
 | 挂起点 | ✅ 头文件强制内联，保存协程自身 FP/PC/SP |
 | 等待/通知 | ✅ 条件回调整型 index；ISR 只推无锁唤醒环，任务上下文处理 |
 | 软件定时器 | ✅ host 单测 + QEMU 超时/组合等待运行验证 |
 | 系统时钟 | ✅ 无锁三域多读无回退；无分支记录；QEMU 约 4400 万读 0 回退（随宿主负载波动） |
-| 编译器 | ✅ GCC 完整运行验证；Zig/clang **仅编译矩阵**，`async` 帧迁移运行路径不支持 |
+| 编译器 | ✅ GCC 完整运行验证；Zig/clang **仅编译矩阵**，`Async` 帧迁移运行路径不支持 |
 | 真机测试 | ✅ STM32H750 Async/FreeRTOS、Cache 开/关、RAM 水位线、内部 Flash 运行 |
 | CI/静态分析 | ⬜ 未接入 |
 
@@ -27,9 +27,9 @@
 - **协作式**：只在显式挂起点切换；切换不进中断；
 - **async = 自动按需堆帧**：函数入口测出当前实际栈帧大小（含调用链）后精确 `malloc`，
   拷贝到堆，SP 回到共享栈边界；挂起时只保存 FP/PC/SP，堆帧持续有效；
-  退出时把帧拷回原栈位置、释放并恢复 FP/SP。多个挂起的 `async` 各持有自己的堆帧，
+  退出时把帧拷回原栈位置、释放并恢复 FP/SP。多个挂起的 `Async` 各持有自己的堆帧，
   不需要任务私有固定栈，减少过大/过小分配；
-- **asyncFast = 共享栈、不迁移**：入口记录共享栈位置并下移栈边界；挂起时帧留在共享栈；
+- **AsyncFast = 共享栈、不迁移**：入口记录共享栈位置并下移栈边界；挂起时帧留在共享栈；
   严格要求 **LIFO**（后进入的 fast 必须先返回），调度器会暂缓运行非栈顶 fast 任务，
   避免覆盖；
 - **无中断禁用/无硬件原子**：中断侧只置软件标志/推无锁唤醒环；链表、定时器、运行队列
@@ -42,9 +42,9 @@
 | 操作 | 堆分配 | 栈拷贝 | 说明 |
 | --- | --- | --- | --- |
 | 任务创建（堆 TCB） | TCB（小） | 无 | 不再分配固定任务栈 |
-| `async` 函数入口 | malloc 实际帧大小 | 一次精确拷贝 | 嵌套 async 函数也各自迁移自己的帧 |
-| `async` 函数退出 | free | 一次精确拷回 | 恢复到入口原栈位置 |
-| `asyncFast` 入口/退出 | 无 | 无 | 共享栈，要求 LIFO |
+| `Async` 函数入口 | malloc 实际帧大小 | 一次精确拷贝 | 嵌套 async 函数也各自迁移自己的帧 |
+| `Async` 函数退出 | free | 一次精确拷回 | 恢复到入口原栈位置 |
+| `AsyncFast` 入口/退出 | 无 | 无 | 共享栈，要求 LIFO |
 | 任务切换/Yield | 无 | 无 | 保存/恢复 FP、PC、SP，O(1) |
 | 等待挂起/Notify 唤醒 | 无 | 无 | 链表 O(1)；ISR 推唤醒环 |
 | 延时/组合等待 | 无 | 无 | 无序表 O(1) 插入 + 按需归并排序 |
@@ -70,9 +70,9 @@ legacy/          v1 实现（参考用，待移除）
 要求：
 
 - arm-none-eabi-gcc，`-fno-omit-frame-pointer`；
-- **Zig/clang 只能编译，不能运行 `async` 帧迁移路径**（见 §8）：帧迁移要求局部变量按 r7
+- **Zig/clang 只能编译，不能运行 `Async` 帧迁移路径**（见 §8）：帧迁移要求局部变量按 r7
   帧指针寻址，clang/Zig 不提供该保证；
-- `asyncFast` 不迁移帧，但仍建议用 GCC 验证；
+- `AsyncFast` 不迁移帧，但仍建议用 GCC 验证；
 - `Async_TaskCreate` 只需提供 `malloc/free`；`Async_TaskCreateStatic` 只需静态 TCB 存储，
   不再需要私有栈。
 
@@ -89,7 +89,7 @@ static AsyncSubject btn_event;
 static AsyncWaitable btn_wait;
 static bool btn_pressed;
 
-asyncFast(void, app, (void)) {
+AsyncFast(void, app, (void)) {
     static AsyncSubject *const subjects[1] = {&btn_event};
     AsyncSubject_Init(&btn_event, &btn_pressed);
     Async_WaitInstall(&btn_wait, btn_cond, (size_t)(uintptr_t)&btn_pressed, subjects, 1);
@@ -98,7 +98,7 @@ asyncFast(void, app, (void)) {
         LED_Toggle();
     }
 }
-async_end
+AsyncEnd
 
 static void entry(void) { (void)Async_TaskCreate(app); }
 
@@ -120,17 +120,17 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 分组 | 接口 |
 | --- | --- |
 | 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic`、`Async_GetDebugInfo` |
-| 协程 | `async`/`asyncFast`/`async_end`、`Async_Yield`、`Async_YieldMigrate` |
+| 协程 | `Async`/`AsyncFast`/`AsyncEnd`、`Async_Yield`、`Async_YieldMigrate` |
 | 等待/通知 | `AsyncSubject_Init`、`Async_Notify`、`Async_WaitInstall`、`Async_Wait`、`Async_WaitAt`、`Async_WaitFor`、`Async_WaitUninstall` |
 | 时间 | `Async_SetTimebase`、`Async_Now`、`Async_NowBase`/`Async_TimeRecord`、`Async_Decode`、`Async_TimeDecodeSample`、`Async_Ms`、`Async_Us`、`Async_TimeGetStats` |
 | 移植层 | `AsyncPort_*`（Cortex-M 实现；换 MCU 只改这一层） |
 
-**挂起宏必须直接位于 `async` / `asyncFast` 函数体内**（或该函数调用链中的另一个
-`async` 函数体内）。放到普通函数中时，普通函数帧不会被迁移/保留，挂起后会被覆盖。
+**挂起宏必须直接位于 `Async` / `AsyncFast` 函数体内**（或该函数调用链中的另一个
+`Async` 函数体内）。放到普通函数中时，普通函数帧不会被迁移/保留，挂起后会被覆盖。
 
 ### 5.1 两种任务模型
 
-| | `async` | `asyncFast` |
+| | `Async` | `AsyncFast` |
 | --- | --- | --- |
 | 栈帧 | 入口自动 malloc 精确堆帧 | 共享栈，不迁移 |
 | 挂起后帧 | 独立持久堆帧 | 留在共享栈 |
@@ -146,7 +146,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | host 单测 | `tests\run-tests.ps1` | 219 checks, 0 failed |
 | GCC 编译矩阵 | `powershell -File tests\compile\matrix-gcc.ps1` | 35/35 |
 | Zig/clang 编译矩阵 | `powershell -File tests\compile\matrix.ps1` | 30/30（仅编译） |
-| QEMU 调度/等待运行（GCC） | `.\tests\qemu\an385_lib\run.ps1` | **PASS**：Yield 并发、Notify、超时、组合等待、静态 TCB、`async` 帧迁移、`asyncFast` 嵌套 LIFO、DebugInfo |
+| QEMU 调度/等待运行（GCC） | `.\tests\qemu\an385_lib\run.ps1` | **PASS**：Yield 并发、Notify、超时、组合等待、静态 TCB、`Async` 帧迁移、`AsyncFast` 嵌套 LIFO、DebugInfo |
 | QEMU 时间戳竞争 | `.\tests\qemu\an385_time\run.ps1` | PASS：约 4400 万次读取，0 回退 |
 | QEMU 板级骨架 | `.\tests\qemu\an385\run.ps1` | PASS |
 | 真机（STM32H750）Async | `.\examples\bench\h750\run.ps1` | PASS：Cache 开/关、四类等待、时间戳 |
@@ -163,7 +163,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 合计 | 25496 B | 23420 B |
 
 > `arm-none-eabi-size` 统计；应用逻辑接近但非逐指令相同。Async 不再有每任务固定栈，
-> `async` 的栈帧在运行时按实际大小从 16 KiB heap 分配。
+> `Async` 的栈帧在运行时按实际大小从 16 KiB heap 分配。
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
@@ -239,14 +239,14 @@ FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYI
 
 ## 8. 已知限制（重要）
 
-1. **`async` 的自动堆帧依赖编译器把局部变量/帧按 r7 寻址**：GCC 已验证；Zig/clang
-   只能通过编译矩阵，不能运行 `async` 帧迁移路径（会恢复失败）。`asyncFast` 不迁移帧，
+1. **`Async` 的自动堆帧依赖编译器把局部变量/帧按 r7 寻址**：GCC 已验证；Zig/clang
+   只能通过编译矩阵，不能运行 `Async` 帧迁移路径（会恢复失败）。`AsyncFast` 不迁移帧，
    但尚未做 clang/Zig 运行验证；
-2. `async` 每次函数入口/退出各一次 malloc/free + 帧拷贝；对高频嵌套 async 调用需评估开销，
+2. `Async` 每次函数入口/退出各一次 malloc/free + 帧拷贝；对高频嵌套 async 调用需评估开销，
    建议把真正需要挂起的逻辑集中在任务函数的一层 async 中；
-3. `asyncFast` 严格要求 **LIFO**：内层 fast 未退出时外层 fast 会被调度器暂缓；若等待条件
+3. `AsyncFast` 严格要求 **LIFO**：内层 fast 未退出时外层 fast 会被调度器暂缓；若等待条件
    依赖外层先运行，会死锁（这是共享栈模型的固有限制）；
-4. 当前无栈帧溢出/水位检测；`async` 帧大小由入口时的实际栈用量决定；
+4. 当前无栈帧溢出/水位检测；`Async` 帧大小由入口时的实际栈用量决定；
 5. 静态任务 API 已变为 `Async_TaskCreateStatic(storage, fn)`，不再接收私有栈；
 6. 无优先级、tickless、信号量等原语；无 CI/静态分析；`legacy/` 待清理；
 7. 旧 `examples/STM32H750VBTX` 仍为 v1 接口。
@@ -270,7 +270,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.3）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.4）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

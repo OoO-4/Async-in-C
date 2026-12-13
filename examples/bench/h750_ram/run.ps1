@@ -7,6 +7,7 @@ param(
     [int] $TaskCount = 4,
     [int] $TaskDepth = 1,
     [int] $TaskSize = 64,
+    [switch] $Fast,
     [int] $Port = 61234,
     [int] $TimeoutSeconds = 90,
     [switch] $NoBuild
@@ -32,7 +33,7 @@ function Invoke-Native {
 $scriptDir = (Resolve-Path -LiteralPath $PSScriptRoot).Path
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..\..')).Path
 if (-not $NoBuild) {
-    & (Join-Path $scriptDir 'build.ps1') -TaskCount $TaskCount -TaskDepth $TaskDepth -TaskSize $TaskSize
+    & (Join-Path $scriptDir 'build.ps1') -TaskCount $TaskCount -TaskDepth $TaskDepth -TaskSize $TaskSize -Fast:$Fast
     if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' }
 }
 $elf = Join-Path $scriptDir 'ram.elf'
@@ -58,7 +59,7 @@ commands
 silent
 printf "MAGIC=%08x\n", *(unsigned int*)0x24040000
 x/16xw 0x24040000
-printf "RES magic=%08x cfsr=%08x tcb=%u n=%u depth=%u size=%u ready=%u current=%u peak=%u allocs=%u maxalloc=%u stack=%u limit=%08x paint=%u ldr=%08x\n", *(unsigned int*)0x24040000, *(unsigned int*)0x24040004, *(unsigned int*)0x24040008, *(unsigned int*)0x2404000c, *(unsigned int*)0x24040010, *(unsigned int*)0x24040014, *(unsigned int*)0x24040018, *(unsigned int*)0x2404001c, *(unsigned int*)0x24040020, *(unsigned int*)0x24040024, *(unsigned int*)0x24040028, *(unsigned int*)0x2404002c, *(unsigned int*)0x24040030, *(unsigned int*)0x24040034, *(unsigned int*)0x24040038
+printf "RES magic=%08x cfsr=%08x tcb=%u n=%u depth=%u size=%u ready=%u current=%u peak=%u allocs=%u maxalloc=%u stack=%u limit=%08x paint=%u ldr=%08x fast=%u\n", *(unsigned int*)0x24040000, *(unsigned int*)0x24040004, *(unsigned int*)0x24040008, *(unsigned int*)0x2404000c, *(unsigned int*)0x24040010, *(unsigned int*)0x24040014, *(unsigned int*)0x24040018, *(unsigned int*)0x2404001c, *(unsigned int*)0x24040020, *(unsigned int*)0x24040024, *(unsigned int*)0x24040028, *(unsigned int*)0x2404002c, *(unsigned int*)0x24040030, *(unsigned int*)0x24040034, *(unsigned int*)0x24040038, *(unsigned int*)0x2404003c
 set `$sp = `$orig_sp
 set `$pc = `$orig_pc
 detach
@@ -97,14 +98,14 @@ try {
 }
 $fault = [regex]::Match($text, 'FAULT CFSR=([0-9a-fA-F]+)')
 if ($fault.Success) { Write-Host $text; Stop-Run ('target fault CFSR=0x' + $fault.Groups[1].Value) }
-$m = [regex]::Match($text, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) tcb=(\d+) n=(\d+) depth=(\d+) size=(\d+) ready=(\d+) current=(\d+) peak=(\d+) allocs=(\d+) maxalloc=(\d+) stack=(\d+) limit=([0-9a-fA-F]+) paint=(\d+) ldr=([0-9a-fA-F]+)')
+$m = [regex]::Match($text, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) tcb=(\d+) n=(\d+) depth=(\d+) size=(\d+) ready=(\d+) current=(\d+) peak=(\d+) allocs=(\d+) maxalloc=(\d+) stack=(\d+) limit=([0-9a-fA-F]+) paint=(\d+) ldr=([0-9a-fA-F]+) fast=(\d+)')
 if (-not $m.Success) { Write-Host $text; Stop-Run 'could not parse RES' 2 }
 function V([int]$i) { [Convert]::ToUInt32($m.Groups[$i].Value) }
 $magic=[Convert]::ToUInt32($m.Groups[1].Value,16)
 if ($magic -ne 0x52414D31) { Write-Host $text; Stop-Run ('benchmark did not complete magic=0x' + $magic.ToString('X8')) }
 $lines = @(
     'STM32H750 RAM allocation / watermark test',
-    ('  task count/depth/size : ' + (V 4) + ' / ' + (V 5) + ' / ' + (V 6)),
+    ('  task count/depth/size : ' + (V 4) + ' / ' + (V 5) + ' / ' + (V 6) + '   mode: ' + $(if ((V 16) -ne 0) { 'AsyncFast' } else { 'Async' })),
     ('  TCB size              : ' + (V 3) + ' bytes'),
     ('  ready workers         : ' + (V 7)),
     ('  heap current/peak     : ' + (V 8) + ' / ' + (V 9) + ' bytes'),

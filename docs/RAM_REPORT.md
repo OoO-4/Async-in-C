@@ -1,7 +1,7 @@
 # v0.2 RAM 分配 / 水位线测试报告
 
 日期：2026-12-14
-分支：`test/v0.2-ram`（基于 v0.2.2）
+分支：`v0.2`（v0.2.4）
 目标板：STM32H750VBTX（ST-LINK/V2），AXI SRAM 512 KiB，HSI 64 MHz，RAM 加载。
 工具：`examples/bench/h750_ram/run.ps1`（heap 统计 + 共享栈 painting）。
 
@@ -17,7 +17,7 @@
 - 单次最大分配 `maxalloc`。
 
 每个 `malloc` 块包含 8 字节 `HeapBlock` 头，请求大小按 8 字节向上取整。
-`async` 的每个函数入口会按实际帧大小分配一块；任务 TCB 也来自同一 heap。
+`Async` 的每个函数入口会按实际帧大小分配一块；任务 TCB 也来自同一 heap。
 
 ### 1.2 共享栈 painting
 
@@ -28,14 +28,14 @@
 stack_used = paint_high - first_changed
 ```
 
-任务函数帧会被 `async` 迁移到 heap；正常递归/call 链仍使用共享栈，因此栈水位
+任务函数帧会被 `Async` 迁移到 heap；正常递归/call 链仍使用共享栈，因此栈水位
 主要反映“运行中的调用深度”，heap 反映“持久挂起帧”。
 
 ### 1.3 任务模型
 
 每个 worker 任务：
 
-- 入口 `async` 自动分配帧；
+- 入口 `Async` 自动分配帧；
 - 本地 `volatile uint8_t body[TASK_SIZE]`（TASK_SIZE 可通过编译参数变化）；
 - `depth_probe(TASK_DEPTH)` 递归，每层 64 字节本地数组（影响共享栈）；
 - 进入 `Async_WaitFor(60000ms)` 长期挂起（帧持续存活）；
@@ -120,6 +120,68 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 - 未观察到 heap 分配失败（64 KiB heap 远大于测试峰值 4736 B）；
 - 所有任务挂起帧持久存活，`heap current == heap peak`；无频繁分配/释放抖动。
 
+## 4.1 AsyncFast 版本（共享栈、无迁移帧）
+
+`AsyncFast` 任务不分配持久 heap 帧，顺序执行完即退出；worker 的本地数组/depth 递归只占用共享栈。
+参数矩阵与 Async 相同：
+
+| 测试 | Async heap current/peak | AsyncFast heap current/peak | Async stack used | AsyncFast stack used |
+| --- | --- | --- | --- | --- |
+| N=1, size64, depth1 | 320/320 | 128/168 | 160 | 160 |
+| N=2 | 512/512 | 128/208 | 160 | 160 |
+| N=4 | 896/896 | 128/288 | 160 | 160 |
+| N=8 | 1672/1672 | 136/456 | 160 | 160 |
+| N=4 depth4 | 896/896 | 128/288 | 288 | 400 |
+| N=4 depth8 | 896/896 | 128/288 | 608 | 720 |
+| N=4 size256 | 1664/1664 | 128/288 | 352 | 352 |
+| N=4 size1024 | 4736/4736 | 128/288 | 1120 | 1120 |
+
+结论：
+- AsyncFast 的 heap 峰值只包含 TCB（每个 40 B，含 8 B allocator 头），没有 Async 帧；
+  N=4 时 AsyncFast 峰值 288 B vs Async 896 B；
+- AsyncFast 的栈水位随 depth/size 增加，但 N 个任务共享同一栈，N 不增加栈峰值；
+- Async 因每个挂起任务持有独立帧，heap 随 N/depth/size 增加；两者栈水位在相同负载下
+  基本一致（执行中调用链相同）。
+
+## 4.2 与 FreeRTOS 的 RAM 对比
+
+FreeRTOS 版本：`examples/bench/freertos_h750_ram`，heap_4，任务私有栈，
+`TASK_STACK_WORDS = (TASK_SIZE + TASK_DEPTH*128 + 512)/4`，64 KiB heap。
+
+| 配置 | Async heap peak + stack | AsyncFast heap peak + stack | FreeRTOS heap used |
+| --- | --- | --- | --- |
+| N=1, size64, depth1 | 320 + 160 = 480 | 168 + 160 = 328 | 3024 |
+| N=2 | 512 + 160 = 672 | 208 + 160 = 368 | 3816 |
+| N=4 | 896 + 160 = 1056 | 288 + 160 = 448 | 5400 |
+| N=8 | 1672 + 160 = 1832 | 456 + 160 = 616 | 8568 |
+| N=4 depth4 | 896 + 288 = 1184 | 288 + 400 = 688 | 6936 |
+| N=4 depth8 | 896 + 608 = 1504 | 288 + 720 = 1008 | 8984 |
+| N=4 size256 | 1664 + 352 = 2016 | 288 + 352 = 640 | 6168 |
+| N=4 size1024 | 4736 + 1120 = 5856 | 288 + 1120 = 1408 | 9240 |
+
+FreeRTOS 实测私有栈分配/高水位（words；1 word=4 B）：
+
+| 配置 | stack alloc | stack high-water | 实际使用约 |
+| --- | --- | --- | --- |
+| N=1..8, size64, depth1 | 176 | 134 | 168 B |
+| N=4, depth4 | 272 | 170 | 408 B |
+| N=4, depth8 | 400 | 218 | 728 B |
+| N=4, size256 | 224 | 134 | 360 B |
+| N=4, size1024 | 416 | 134 | 1128 B |
+
+说明：
+- FreeRTOS 每个任务都有私有栈，N 任务/栈尺寸直接线性增加 heap；即使任务没用到全部栈，
+  物理 RAM 仍需预留；
+- Async 每个挂起任务持有精确大小的堆帧，AsyncFast 顺序任务只保留 TCB + 共享栈；
+- 表中 Async 的 stack 是 painting 水位，不是预留量；AsyncFast 共享栈上限由最大单任务
+  调用深度决定，不随 N 增长；
+- FreeRTOS 每个 worker 的栈由 heap_4 分配；N=4 默认配置 heap 已用 5400 B，
+  其中每任务约 792 B（704 B 栈 + 约 88 B TCB/开销），N=8 时 8568 B；
+- 表中 FreeRTOS stack alloc/high-water 为 `uxTaskGetStackHighWaterMark` 实测；
+- 结论：任务数增加时，AsyncFast 只增加 TCB，FreeRTOS 每个任务都要增加完整私有栈；
+  在本测试范围内 AsyncFast 的峰值 RAM 约为 FreeRTOS 的 1/10（N=4 size64：
+  448 B vs 5400 B），但 AsyncFast 要求严格 LIFO，不能直接替代任意并发任务模型。
+
 ## 5. Flash 可运行测试
 
 RAM 测试通过后，使用内部 Flash 运行简单调度测试：
@@ -128,8 +190,7 @@ RAM 测试通过后，使用内部 Flash 运行简单调度测试：
 - 测试内容：counter 任务 10 次 Yield、waiter 任务等待 Subject、notifier 通知；
 - GDB 结果：`magic=0x464C4153 ("FLAS")`、`cfsr=0`、`yields=10`、
   `waiter_done=1`、`notify_done=1`、ticks=2；
-- 测试前使用 GDB 备份原 Flash 128 KiB，测试后用 STM32CubeProgrammer 写回并
-  verify 成功（原固件已恢复）；
+- 测试后按用户要求**不还原 Flash**，测试镜像保留在 Flash；未操作选项字节；
 - Flash 测试验证了向量表/VTOR、Flash 代码执行、异步任务调度/等待在 Flash 镜像下
   均可运行；未做 Flash 写保护/擦除性能测试。
 
@@ -139,4 +200,4 @@ RAM 测试通过后，使用内部 Flash 运行简单调度测试：
 - 共享栈水位在 16 KiB painting 内，最大实测 1120 B；
 - 当前 v0.2 的“自动按需 heap 帧 + 共享栈”模型在测试规模下内存可控，
   但仍需要应用侧按本报告公式估算真实任务帧大小和最大栈深度；
-- Flash 简单测试通过，原固件已恢复。
+- Flash 简单测试通过；测试镜像保留，未操作选项字节。

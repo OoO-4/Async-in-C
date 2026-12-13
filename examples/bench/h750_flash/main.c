@@ -92,7 +92,7 @@ static bool cond_positive(size_t index, size_t user)
     return index == 1u;
 }
 
-async(void, counter_task, (void))
+Async(void, counter_task, (void))
 {
     for (uint32_t i = 0; i < 10u; ++i) {
         ++g_yields;
@@ -102,24 +102,24 @@ async(void, counter_task, (void))
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, waiter_task, (void))
+Async(void, waiter_task, (void))
 {
     (void)Async_WaitInstall(&g_wait, cond_positive, 0, g_subjects, 1);
     Async_Wait(&g_wait);
     g_waiter_done = 1u;
 }
-async_end
+AsyncEnd
 
-async(void, notifier_task, (void))
+Async(void, notifier_task, (void))
 {
     Async_Notify(&g_subject);
     g_notify_done = 1u;
 }
-async_end
+AsyncEnd
 
-async(void, control, (void))
+Async(void, control, (void))
 {
     AsyncSubject_Init(&g_subject, NULL);
 
@@ -138,7 +138,7 @@ async(void, control, (void))
     g_result.magic = MAGIC_DONE;
     bench_done();
 }
-async_end
+AsyncEnd
 
 int main(void)
 {

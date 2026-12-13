@@ -1,6 +1,6 @@
 # H750 RAM 分配 / 水位线测试
 
-- build/run：`build.ps1 -TaskCount N -TaskDepth D -TaskSize S`、`run.ps1 -TaskCount ...`
+- build/run：`build.ps1 -TaskCount N -TaskDepth D -TaskSize S [-Fast]`、`run.ps1 ...`
 - 记录 heap 当前/峰值/分配次数、单次最大分配、共享栈 painting 水位；
 - 任务模型：worker 带 `TASK_SIZE` 本地数组、`TASK_DEPTH` 层递归，挂起 60s；
 - 完整理论分析、实测表格、Flash 测试见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。
@@ -18,3 +18,23 @@
 maxalloc 96/144/336/1104 B，stack 120/160/352/1120 B。
 
 任务深度（N=4，size64）：depth 1/4/8 → heap 896 B 不变，stack 160/288/608 B。
+
+
+## AsyncFast（`-Fast`）
+
+任务顺序执行、无 heap 迁移帧；N 增加只增加 TCB（每任务 40 B，含 allocator 头），
+共享栈峰值由单任务 depth/size 决定：
+
+| N/配置 | heap current/peak | stack used |
+| --- | --- | --- |
+| N=1 size64 d1 | 128/168 | 160 |
+| N=2 | 128/208 | 160 |
+| N=4 | 128/288 | 160 |
+| N=8 | 136/456 | 160 |
+| N=4 d4 | 128/288 | 400 |
+| N=4 d8 | 128/288 | 720 |
+| N=4 size256 | 128/288 | 352 |
+| N=4 size1024 | 128/288 | 1120 |
+
+FreeRTOS 私有栈对比见 [freertos_h750_ram](../freertos_h750_ram/README.md) 与
+[docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。

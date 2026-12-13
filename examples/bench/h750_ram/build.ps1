@@ -15,6 +15,7 @@ param(
     [int] $TaskCount = 4,
     [int] $TaskDepth = 1,
     [int] $TaskSize = 64,
+    [switch] $Fast,
     [switch] $Clean
 )
 $ErrorActionPreference = 'Stop'
@@ -67,7 +68,7 @@ $sources += (Join-Path $repoRoot 'port\cortex-m\async_port_cm.c')
 
 $compileFlags = @(
     '-mcpu=cortex-m7', '-mthumb', '-mfloat-abi=soft', '-DSTM32H750xx',
-    ('-DTASK_COUNT=' + $TaskCount), ('-DTASK_DEPTH=' + $TaskDepth), ('-DTASK_SIZE=' + $TaskSize),
+    ('-DTASK_COUNT=' + $TaskCount), ('-DTASK_DEPTH=' + $TaskDepth), ('-DTASK_SIZE=' + $TaskSize), ('-DFAST_MODE=' + [int][bool]$Fast),
     '-Os', '-g', '-ffreestanding', '-fno-omit-frame-pointer', '-std=gnu11',
     '-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections',
     '-I', (Join-Path $repoRoot 'include'),

@@ -150,21 +150,21 @@ static bool cond_never(size_t index, size_t user)
 }
 
 /* async 共享栈任务：负责按阶段测量 */
-asyncFast(void, fast_peer, (void))
+AsyncFast(void, fast_peer, (void))
 {
     while (!g_fast_stop) {
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, frame_probe, (void))
+Async(void, frame_probe, (void))
 {
     ++g_frame_sink; /* 只用于防止被优化掉 */
 }
-async_end
+AsyncEnd
 
-async(void, measure_frame, (uint32_t *out))
+Async(void, measure_frame, (uint32_t *out))
 {
     uint32_t c0 = dwt_now();
     for (uint32_t i = 0; i < FRAME_N; ++i) {
@@ -172,10 +172,10 @@ async(void, measure_frame, (uint32_t *out))
     }
     *out = (dwt_now() - c0) / FRAME_N;
 }
-async_end
+AsyncEnd
 
 /* GCC nested function：函数跳板会生成在 fast_tramp 的共享栈帧上 */
-asyncFast(void, fast_tramp, (void))
+AsyncFast(void, fast_tramp, (void))
 {
     volatile uint32_t canary = 0x5A5A0001u;
 
@@ -215,17 +215,17 @@ asyncFast(void, fast_tramp, (void))
     g_tramp_elapsed = dwt_now() - c0;
     g_tramp_done = 1u;
 }
-async_end
+AsyncEnd
 
-async(void, notifier_tramp, (void))
+Async(void, notifier_tramp, (void))
 {
     Async_Notify(&g_tramp_subject);
 }
-async_end
+AsyncEnd
 
 /* ---------------- 测量 ---------------- */
 
-async(void, measure_fast_yield, (uint32_t *out))
+Async(void, measure_fast_yield, (uint32_t *out))
 {
     g_fast_stop = 0u;
     uint32_t c0 = dwt_now();
@@ -237,9 +237,9 @@ async(void, measure_fast_yield, (uint32_t *out))
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     *out = total / (2u * YIELD_N);
 }
-async_end
+AsyncEnd
 
-async(void, measure_tramp, (uint32_t pass))
+Async(void, measure_tramp, (uint32_t pass))
 {
     g_tramp_done = 0u;
     g_tramp_hits = 0u;
@@ -256,7 +256,7 @@ async(void, measure_tramp, (uint32_t pass))
     g_result.tramp_status[pass] = g_tramp_done;
     g_result.tramp_maint[pass] = g_tramp_maint;
 }
-async_end
+AsyncEnd
 
 static void measure_pass(uint32_t pass)
 {
@@ -274,7 +274,7 @@ static void measure_pass(uint32_t pass)
 
 /* ---------------- 主任务 ---------------- */
 
-async(void, bench_task, (void))
+Async(void, bench_task, (void))
 {
     uint32_t saved_cpu = g_result.cpu_khz;
     uint32_t saved_ldr = g_result.ldr_at_start;
@@ -303,7 +303,7 @@ async(void, bench_task, (void))
     g_result.magic = MAGIC_DONE;
     bench_done();
 }
-async_end
+AsyncEnd
 
 static void entry(void)
 {

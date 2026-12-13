@@ -4,11 +4,19 @@
 
 ## `bench/h750` — Async DWT 基准
 
-- `async` 自动按需堆帧；有序/无序软件定时器；deadline 早于下一 tick 时忙等；
+- `Async` 自动按需堆帧；有序/无序软件定时器；deadline 早于下一 tick 时忙等；
 - 同一固件 Cache 关/开两遍；
 - 测：`Async_Now`、任务切换、条件等待、2ms 延时抖动、组合等待、时间戳、
   **2~10 任务同时 Yield**、**32 节点乱序定时器增删**；
 - 480 MHz：`run.ps1 -Clock480`（HSI PLL 480 MHz，TIM2 60 MHz 计数）。
+
+## `bench/h750_ram` / `freertos_h750_ram` — RAM 水位线对比
+
+- `h750_ram` 支持 `-Fast`：Async 自动堆帧 vs AsyncFast 共享栈；
+- 任务数量/深度/体型参数化；`run.ps1 -TaskCount N -TaskDepth D -TaskSize S [-Fast]`；
+- FreeRTOS 用 `xTaskCreate` 私有栈 + heap_4，测 heap 已用和
+  `uxTaskGetStackHighWaterMark`；
+- 详细理论/实测见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md)。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
@@ -22,13 +30,6 @@
 - AXI + D-Cache 开时栈上 GCC nested-function 跳板需 clean/invalidate（约 91 cycles）；
   DTCM 无需维护，跳板直接执行；
 - 运行：`run.ps1 -Stack axi` / `-Stack dtcm`。
-
-## `bench/h750_ram` — RAM 分配/水位线
-
-- 任务数量/深度/体型参数化；
-- 统计 heap 当前/峰值/分配次数/单次最大分配，共享栈 painting 水位；
-- 运行：`run.ps1 -TaskCount N -TaskDepth D -TaskSize S`；
-- 数据与理论分析见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md)。
 
 ## `bench/h750_flash` — Flash 简单运行测试
 

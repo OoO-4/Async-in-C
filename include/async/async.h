@@ -17,7 +17,7 @@
  *       return *(bool *)(uintptr_t)user;
  *   }
  *
- *   asyncFast(void, app, (void)) {
+ *   AsyncFast(void, app, (void)) {
  *       bool pressed = false;
  *       AsyncSubject_Init(&btn, &pressed);
  *       static AsyncSubject *const subjects[1] = {&btn};
@@ -27,7 +27,7 @@
  *           LED_Toggle();
  *       }
  *   }
- *   async_end
+ *   AsyncEnd
  * @endcode
  */
 #ifndef ASYNC_ASYNC_H

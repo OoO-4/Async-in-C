@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | host 单测 | `tests\run-tests.ps1` | 219 checks, 0 failed |
 | GCC 编译矩阵 | `tests\compile\matrix-gcc.ps1` | 35/35（M0/M0+/M3/M4/M7 × 7 源） |
-| Zig/clang 编译矩阵 | `tests\compile\matrix.ps1` | 30/30（仅编译；`async` 帧迁移运行仅 GCC） |
-| QEMU 调度/等待 | `tests\qemu\an385_lib\run.ps1` | PASS（Yield/Notify/超时/组合/静态 TCB/`async` 帧迁移/`asyncFast` 嵌套 LIFO） |
+| Zig/clang 编译矩阵 | `tests\compile\matrix.ps1` | 30/30（仅编译；`Async` 帧迁移运行仅 GCC） |
+| QEMU 调度/等待 | `tests\qemu\an385_lib\run.ps1` | PASS（Yield/Notify/超时/组合/静态 TCB/`Async` 帧迁移/`AsyncFast` 嵌套 LIFO） |
 | QEMU 时间戳竞争 | `tests\qemu\an385_time\run.ps1` | PASS（约 4600–5100 万次读取，0 回退，随宿主负载波动） |
 | QEMU 板级骨架 | `tests\qemu\an385\run.ps1` | PASS |
 | 真机 Async | `examples\bench\h750\run.ps1` | PASS，CFSR=0 |
@@ -63,7 +63,7 @@ FreeRTOS peer/worker 与 bench 同为优先级 2；最初使用低优先级会�
 | 项目 | AXI Cache 关 | AXI Cache 开 | DTCM Cache 关 | DTCM Cache 开 |
 | --- | --- | --- | --- | --- |
 | 快速任务 Yield | 249 | 73 | 239 | 75 |
-| `async` 入口+出口 | 400 | 129 | 317 | 127 |
+| `Async` 入口+出口 | 400 | 129 | 317 | 127 |
 | 跳板等待路径 | 2043 | 822 | 1836 | 821 |
 | 跳板 D-Cache 维护 | 0 | 91 | 0 | 0 |
 
@@ -77,7 +77,7 @@ FreeRTOS peer/worker 与 bench 同为优先级 2；最初使用低优先级会�
 
 | 优化 | 结果 | 处理 |
 | --- | --- | --- |
-| `async` 帧迁移拷贝：逐字节 → 字拷贝 + 4 字展开 | 入口+出口 1208→455 cycles（Cache 关）、325→138（Cache 开），约 2.6×/2.4× | 已合入 v0.2 |
+| `Async` 帧迁移拷贝：逐字节 → 字拷贝 + 4 字展开 | 入口+出口 1208→455 cycles（Cache 关）、325→138（Cache 开），约 2.6×/2.4× | 已合入 v0.2 |
 | 删除 Yield 的 remove/insertBefore 链表操作 | QEMU 任务计数 38/60 后 HardFault，调度顺序被破坏 | **否决并回退** |
 | 单槽堆帧缓存 | 帧入口+出口 455→523 cycles（Cache 关），更慢 | 否决 |
 

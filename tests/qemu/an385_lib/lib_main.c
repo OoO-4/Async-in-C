@@ -213,31 +213,31 @@ static bool cond_never(size_t index, size_t user)
     return false;
 }
 
-async(void, task_a, (void))
+Async(void, task_a, (void))
 {
     for (uint32_t i = 0; i < 30u; ++i) {
         ++g_a_loops;
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, task_b, (void))
+Async(void, task_b, (void))
 {
     for (uint32_t i = 0; i < 30u; ++i) {
         ++g_b_loops;
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-asyncFast(void, task_fast, (void))
+AsyncFast(void, task_fast, (void))
 {
     ++g_fast_runs;
 }
-async_end
+AsyncEnd
 
-async(void, task_notifier, (void))
+Async(void, task_notifier, (void))
 {
     g_notifier_started = 1u;
     for (uint32_t i = 0; i < 5u; ++i) {
@@ -249,16 +249,16 @@ async(void, task_notifier, (void))
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
 
-async(void, task_migrate, (void))
+Async(void, task_migrate, (void))
 {
     for (uint32_t i = 0; i < 3u; ++i) {
         Async_WaitFor(&g_wait_migrate, Async_Ms(1));
         ++g_mig_steps;
     }
 }
-async_end
+AsyncEnd
 
 static void task_static(void)
 {
@@ -274,7 +274,7 @@ static volatile uint32_t g_fast_inner_started;
 static volatile uint32_t g_fast_inner_done;
 static volatile uint32_t g_fast_inner_yields;
 
-asyncFast(void, task_fast_inner, (void))
+AsyncFast(void, task_fast_inner, (void))
 {
     g_fast_inner_started = 1;
     for (uint32_t i = 0; i < 3u; ++i) {
@@ -283,9 +283,9 @@ asyncFast(void, task_fast_inner, (void))
     }
     g_fast_inner_done = 1;
 }
-async_end
+AsyncEnd
 
-asyncFast(void, task_fast_outer, (void))
+AsyncFast(void, task_fast_outer, (void))
 {
     g_fast_outer_started = 1;
     (void)Async_TaskCreate(task_fast_inner);
@@ -293,13 +293,13 @@ asyncFast(void, task_fast_outer, (void))
     g_fast_outer_after = g_fast_inner_done;
     g_fast_outer_done = 1;
 }
-async_end
+AsyncEnd
 
 static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
 
 
-async(void, runner, (void))
+Async(void, runner, (void))
 {
     AsyncTime t0;
     AsyncTime dt;
@@ -379,7 +379,7 @@ async(void, runner, (void))
     print_line();
     sh_exit(g_failures ? 1 : 0);
 }
-async_end
+AsyncEnd
 
 static void entry(void)
 {

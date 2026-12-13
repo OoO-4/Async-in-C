@@ -3,35 +3,35 @@
 English | [简体中文](README.md)
 
 > Write embedded async / multi-tasking code in **plain C synchronous style**:
-> **cooperative scheduling + automatic on-demand async heap frames + asyncFast shared-stack LIFO
+> **cooperative scheduling + automatic on-demand Async heap frames + AsyncFast shared-stack LIFO
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.3 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.4 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
 | Area | Status |
 | --- | --- |
-| `async` automatic on-demand frames | ✅ entry mallocs the exact current frame size, copies it to the heap; exit copies back and frees; no fixed per-task stack size |
-| `asyncFast` shared stack | ✅ no allocation/migration; strict LIFO; scheduler defers non-top fast tasks |
+| `Async` automatic on-demand frames | ✅ entry mallocs the exact current frame size, copies it to the heap; exit copies back and frees; no fixed per-task stack size |
+| `AsyncFast` shared stack | ✅ no allocation/migration; strict LIFO; scheduler defers non-top fast tasks |
 | Suspension points | ✅ forced-inline header macros save the coroutine's own FP/PC/SP |
 | Wait/notify | ✅ integer-index condition callbacks; ISR only pushes a lock-free wake ring |
 | Software timers | ✅ host tests + QEMU timeout/combined-wait runtime tests |
 | System clock | ✅ lock-free 3-domain multi-read, no rollback; ~44M reads on QEMU with 0 rollbacks (host-load dependent) |
-| Compilers | ✅ GCC fully runtime-verified; Zig/clang compile-only — the `async` frame-migration runtime path is unsupported |
+| Compilers | ✅ GCC fully runtime-verified; Zig/clang compile-only — the `Async` frame-migration runtime path is unsupported |
 | Hardware tests | ✅ STM32H750 Async vs FreeRTOS same logic, cache on/off, RAM/ROM |
 | CI/static analysis | ⬜ not yet |
 
 ## 1. Design goals
 
 - **Cooperative**: switch only at explicit suspension points; no ISR context switches.
-- **`async` = automatic on-demand heap frame**: at function entry, measure the actual current
+- **`Async` = automatic on-demand heap frame**: at function entry, measure the actual current
   stack frame (including the call chain), `malloc` exactly that size, copy it to the heap and
   restore SP to the shared-stack boundary. Suspension saves only FP/PC/SP; the heap frame stays
-  valid. Exit copies the frame back, frees it and restores FP/SP. Multiple suspended `async`
+  valid. Exit copies the frame back, frees it and restores FP/SP. Multiple suspended `Async`
   functions each own their heap frame — no fixed per-task stack, avoiding over/under-allocation.
-- **`asyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
+- **`AsyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
   the boundary; suspended frames stay on the shared stack. Strict **LIFO** is required; the
   scheduler defers non-top fast tasks so their frames cannot be overwritten.
 - **No IRQ masking / hardware atomics**: ISR side only sets software flags/pushes a lock-free
@@ -43,9 +43,9 @@ It is still an experimental project — review §7/§8 limitations before produc
 | Operation | Heap | Frame copy | Notes |
 | --- | --- | --- | --- |
 | Heap task creation | small TCB | no | no fixed task stack allocation |
-| `async` entry | malloc actual frame size | one exact copy | nested async functions migrate their own frames |
-| `async` exit | free | one exact copy back | restore original stack position |
-| `asyncFast` entry/exit | no | no | shared stack, LIFO |
+| `Async` entry | malloc actual frame size | one exact copy | nested async functions migrate their own frames |
+| `Async` exit | free | one exact copy back | restore original stack position |
+| `AsyncFast` entry/exit | no | no | shared stack, LIFO |
 | Task switch / Yield | no | no | save/restore FP/PC/SP, O(1) |
 | Wait suspend / notify wake | no | no | O(1) list ops; ISR wake ring |
 | Timed / combined wait | no | no | O(1) unordered insert + on-demand merge sort |
@@ -69,7 +69,7 @@ legacy/          v1 sources for reference
 ## 4. Quick start
 
 Requirements: arm-none-eabi-gcc with `-fno-omit-frame-pointer`.
-**Zig/clang can compile but cannot run the `async` frame-migration path** (see §8): migration
+**Zig/clang can compile but cannot run the `Async` frame-migration path** (see §8): migration
 requires locals to be addressed via the r7 frame pointer, which clang/Zig do not guarantee.
 Heap tasks need `malloc/free`; static tasks now only need an `AsyncTcbStorage` (no private stack):
 
@@ -86,7 +86,7 @@ static AsyncSubject evt;
 static AsyncWaitable wait;
 static bool flag;
 
-asyncFast(void, app, (void)) {
+AsyncFast(void, app, (void)) {
     static AsyncSubject *const subjects[1] = {&evt};
     AsyncSubject_Init(&evt, &flag);
     Async_WaitInstall(&wait, cond, (size_t)(uintptr_t)&flag, subjects, 1);
@@ -95,19 +95,19 @@ asyncFast(void, app, (void)) {
         LED_Toggle();
     }
 }
-async_end
+AsyncEnd
 
 static void entry(void) { (void)Async_TaskCreate(app); }
 int main(void) { Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL); Async_Start(entry); }
 ```
 
-**Suspension macros must be directly inside `async`/`asyncFast` function bodies** (or another
-`async` function in the call chain). In an ordinary function, its frame will not be migrated and
+**Suspension macros must be directly inside `Async`/`AsyncFast` function bodies** (or another
+`Async` function in the call chain). In an ordinary function, its frame will not be migrated and
 will be overwritten while suspended.
 
 ### 4.1 Two task modes
 
-| | `async` | `asyncFast` |
+| | `Async` | `AsyncFast` |
 | --- | --- | --- |
 | Frame | exact heap frame, allocated automatically at entry | shared stack, no transfer |
 | Suspended frame | persistent heap frame per task | remains on shared stack |
@@ -123,7 +123,7 @@ will be overwritten while suspended.
 | Host unit tests | `tests\run-tests.ps1` | 219 checks, 0 failed |
 | GCC compile matrix | `tests\compile\matrix-gcc.ps1` | 35/35 |
 | Zig/clang compile matrix | `tests\compile\matrix.ps1` | 30/30 (compile-only) |
-| QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify, timeout, combined wait, static TCB, async frame migration, nested `asyncFast` LIFO, debug info |
+| QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify, timeout, combined wait, static TCB, async frame migration, nested `AsyncFast` LIFO, debug info |
 | QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~44M reads, 0 rollbacks |
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
 | HW Async (STM32H750) | `examples\bench\h750\run.ps1` | PASS: cache on/off, four wait classes, timestamp |
@@ -178,13 +178,13 @@ fractional time; otherwise fall back to the newest tick start (<1 ms, never back
 
 ## 7. Known limitations
 
-1. **`async` frame migration requires r7-relative locals/frames**: GCC verified; Zig/clang
-   compile only, runtime unsupported. `asyncFast` is not runtime-verified with clang/Zig;
-2. `async` performs one malloc/free + frame copy per function entry/exit; avoid high-frequency
+1. **`Async` frame migration requires r7-relative locals/frames**: GCC verified; Zig/clang
+   compile only, runtime unsupported. `AsyncFast` is not runtime-verified with clang/Zig;
+2. `Async` performs one malloc/free + frame copy per function entry/exit; avoid high-frequency
    nested async calls where the overhead matters;
-3. `asyncFast` requires strict LIFO; a wait condition that depends on an outer fast task running
+3. `AsyncFast` requires strict LIFO; a wait condition that depends on an outer fast task running
    while an inner fast task is alive will deadlock (inherent to the shared-stack model);
-4. No frame overflow/watermark detection; `async` frame size is measured from actual entry stack
+4. No frame overflow/watermark detection; `Async` frame size is measured from actual entry stack
    usage;
 5. Static task API changed to `Async_TaskCreateStatic(storage, fn)` (no private stack);
 6. No priorities/tickless/semaphores, no CI/static analysis; `legacy/` pending cleanup;

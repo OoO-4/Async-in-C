@@ -1,13 +1,12 @@
 <#
 .SYNOPSIS
-    Backup flash, load/run the simple async Flash image, read result, restore original flash.
+    Load/run the simple Async Flash image and read result (flash is left programmed).
 #>
 [CmdletBinding()]
 param(
     [int] $Port = 61234,
     [int] $TimeoutSeconds = 60,
-    [switch] $NoBuild,
-    [switch] $KeepFlash
+    [switch] $NoBuild
 )
 $ErrorActionPreference = 'Stop'
 function Stop-Run { param([string] $Message, [int] $Code = 1) Write-Host ('run.ps1: error: ' + $Message); exit $Code }
@@ -41,9 +40,6 @@ $gs = (Get-ChildItem -LiteralPath $cub -Directory -Filter 'com.st.stm32cube.ide.
 $cpDir = (Get-ChildItem -LiteralPath $cub -Directory -Filter 'com.st.stm32cube.ide.mcu.externaltools.cubeprogrammer.win32_*' | Select-Object -First 1).FullName + '\tools\bin'
 $cp = Join-Path $cpDir 'STM32_Programmer_CLI.exe'
 $gdb = (Get-ChildItem -LiteralPath $cub -Directory -Filter 'com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.*' | Select-Object -First 1).FullName + '\tools\bin\arm-none-eabi-gdb.exe'
-$backup = Join-Path $outDir 'h750_flash_backup.bin'
-$python = 'C:\msys64\ucrt64\bin\python.exe'
-if (-not (Test-Path $python)) { $python = (Get-Command python.exe).Source }
 
 function Start-GdbServer {
     Get-Process ST-LINK_gdbserver,arm-none-eabi-gdb -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -61,16 +57,7 @@ function Start-GdbServer {
     Stop-Run 'gdbserver not ready' 2
 }
 
-# 1) Backup original flash (128 KiB) if no backup yet.
-if (-not (Test-Path $backup)) {
-    $server = Start-GdbServer
-    $g = Join-Path $outDir 'backup.gdb'
-    [System.IO.File]::WriteAllText($g, "set pagination off`nset confirm off`ntarget remote 127.0.0.1:$Port`ndump binary memory $($backup -replace '\\','/') 0x08000000 0x08020000`ndetach`nquit`n", [System.Text.Encoding]::ASCII)
-    try { (Invoke-Native -Exe $gdb -Arguments @('-q','-batch','-x',($g -replace '\\','/'))) | Out-Null } finally { if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue } }
-    if (-not (Test-Path $backup) -or (Get-Item $backup).Length -ne 131072) { Stop-Run 'flash backup failed' 2 }
-}
-
-# 2) Load/run flash image.
+# Load/run flash image（不还原 Flash，不操作选项字节）
 $server = Start-GdbServer
 $g = Join-Path $outDir 'run.gdb'
 [System.IO.File]::WriteAllText($g, @"
@@ -105,13 +92,6 @@ try {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 }
 
-# 3) Restore original flash unless -KeepFlash.
-if (-not $KeepFlash) {
-    $restore = Invoke-Native -Exe $cp -Arguments @('-c','port=SWD','mode=UR','-w',$backup,'0x08000000','-v')
-    if ($restore.ExitCode -ne 0) { Write-Host $restore.Stdout; Write-Host $restore.Stderr; Stop-Run 'flash restore failed' 3 }
-    Write-Host '[flash] original flash restored and verified'
-}
-
 $m = [regex]::Match($text, 'FLASH_RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) yields=(\d+) waiter=(\d+) notify=(\d+) ticks=(\d+) ldr=([0-9a-fA-F]+)')
 if (-not $m.Success) { Write-Host $text; Stop-Run 'could not parse FLASH_RES' 2 }
 $magic = [Convert]::ToUInt32($m.Groups[1].Value, 16)
@@ -124,7 +104,7 @@ $lines = @(
     ('  notify done           : ' + $m.Groups[5].Value),
     ('  ticks                 : ' + $m.Groups[6].Value),
     ('  original reset PC     : 0x' + $m.Groups[7].Value),
-    ('  flash backup/restore  : ' + $backup)
+    ('  flash                 : left programmed (no restore, option bytes untouched)')
 )
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }

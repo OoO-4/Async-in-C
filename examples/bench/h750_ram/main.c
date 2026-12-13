@@ -21,6 +21,9 @@
 #ifndef TASK_SIZE
 #define TASK_SIZE 64
 #endif
+#ifndef FAST_MODE
+#define FAST_MODE 0
+#endif
 #ifndef STACK_PAINT_BYTES
 #define STACK_PAINT_BYTES (16u * 1024u)
 #endif
@@ -41,6 +44,7 @@ typedef struct {
     volatile uint32_t stack_limit;
     volatile uint32_t stack_paint;
     volatile uint32_t ldr_at_start;
+    volatile uint32_t fast_mode;
 } Result;
 
 volatile Result g_result __attribute__((section(".result"), used, aligned(4)));
@@ -193,6 +197,7 @@ void HardFault_Handler(void)
 static AsyncWaitable g_worker_wait[TASK_COUNT];
 static AsyncWaitable g_control_wait;
 static volatile uint32_t g_ready;
+static volatile uint32_t g_done;
 
 static bool cond_never(size_t index, size_t user)
 {
@@ -217,7 +222,23 @@ static uint32_t __attribute__((noinline)) depth_probe(uint32_t depth)
     return v;
 }
 
-async(void, worker, (void))
+#if FAST_MODE
+AsyncFast(void, worker, (void))
+{
+    uint32_t id = g_ready;
+    ++g_ready;
+
+    volatile uint8_t body[TASK_SIZE];
+    for (uint32_t i = 0; i < TASK_SIZE; ++i) {
+        body[i] = (uint8_t)(id + i);
+    }
+    (void)depth_probe(TASK_DEPTH);
+    g_sink = body[id % TASK_SIZE];
+    ++g_done;
+}
+AsyncEnd
+#else
+Async(void, worker, (void))
 {
     uint32_t id = g_ready;
     ++g_ready;
@@ -234,9 +255,10 @@ async(void, worker, (void))
         Async_Yield();
     }
 }
-async_end
+AsyncEnd
+#endif
 
-async(void, control, (void))
+Async(void, control, (void))
 {
     for (uint32_t i = 0; i < TASK_COUNT; ++i) {
         (void)Async_WaitInstall(&g_worker_wait[i], cond_never, 0, NULL, 0);
@@ -246,11 +268,18 @@ async(void, control, (void))
         (void)Async_TaskCreate(worker);
     }
 
-    /* 等所有 worker 进入等待，再给调度/计时器 5ms 稳定。 */
+    /* async：等所有 worker 进入等待；asyncFast：等所有 worker 顺序执行完。 */
+#if FAST_MODE
+    while (g_done < TASK_COUNT) {
+        Async_WaitFor(&g_control_wait, Async_Ms(1));
+    }
+    Async_WaitFor(&g_control_wait, Async_Ms(1));
+#else
     while (g_ready < TASK_COUNT) {
         Async_WaitFor(&g_control_wait, Async_Ms(1));
     }
     Async_WaitFor(&g_control_wait, Async_Ms(5));
+#endif
 
     g_result.tcb_size = (uint32_t)sizeof(AsyncTcb);
     g_result.task_count = TASK_COUNT;
@@ -262,10 +291,11 @@ async(void, control, (void))
     g_result.heap_allocs = g_heap_allocs;
     g_result.heap_max_alloc = g_heap_max_alloc;
     g_result.stack_used = stack_used();
+    g_result.fast_mode = FAST_MODE;
     g_result.magic = MAGIC_DONE;
     bench_done();
 }
-async_end
+AsyncEnd
 
 int main(void)
 {

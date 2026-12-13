@@ -10,10 +10,10 @@
  *
  * 语法保持：
  * @code
- *   asyncFast(void, app, (void)) {
+ *   AsyncFast(void, app, (void)) {
  *       Async_WaitFor(&w, Async_Ms(10));
  *   }
- *   async_end
+ *   AsyncEnd
  * @endcode
  *
  * 编译要求：`-fno-omit-frame-pointer`（帧迁移路径依赖 r7 帧指针）。
@@ -50,18 +50,18 @@ void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope);
 
 /* ---------------- 任务定义宏 ---------------- */
 
-#define async(Ret, Name, Params)                                                        \
+#define Async(Ret, Name, Params)                                                        \
     Ret Name Params                                                                     \
     {                                                                                   \
         AsyncCoroutineScope __async_scope __attribute__((cleanup(__Async_CoroutineExit), unused)); \
         __Async_CoroutineEnter(&__async_scope);
 
-#define asyncFast(Ret, Name, Params)                                                    \
+#define AsyncFast(Ret, Name, Params)                                                    \
     Ret Name Params                                                                     \
     {                                                                                   \
         AsyncCoroutineScope __async_fast_scope __attribute__((cleanup(____Async_CoroutineExitFast), unused)); \
         ____Async_CoroutineEnterFast(&__async_fast_scope);
 
-#define async_end }
+#define AsyncEnd }
 
 #endif /* ASYNC_COROUTINE_H */
