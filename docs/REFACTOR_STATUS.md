@@ -74,3 +74,37 @@
 **遗留问题**
 - 帧迁移/切换路径只做了编译验证，未做运行验证
 - 子任务 `qemu-harness`/`compile-matrix` 产物：编译矩阵脚本已生成，QEMU 骨架仍在收尾
+
+## 16:00（收尾：工具链验证与并行子任务合入）
+
+**已完成**
+- 合入并行子任务 `compile-matrix`：`tests/compile/matrix.ps1` + `selftest.c` + `README.md`
+  - 自检 5/5 通过；修复内核结构体布局后，全量矩阵 **30/30 通过**（5 目标 × 6 源文件）
+- 合入并行子任务 `qemu-harness`：`tests/qemu/an385/`（startup/link.ld/semihosting/main + build.ps1/run.ps1）
+  - 实测 QEMU `-M mps2-an385` 输出 `QEMU-HARNESS-OK`、退出码 0，骨架可用
+- 最终测试汇总：
+  - host 单测：**26 checks, 0 failed**
+  - Thumb 编译矩阵：**M0 / M0+ / M3 / M4 / M7，30/30**
+  - QEMU 裸机骨架：PASS（构建+运行+输出断言）
+- 分支与版本：`refactor/v2`（集成）、`refactor/v2-checkpoint`（检查点）、`tag v0.2.0-dev`
+
+**当前测试入口**
+```powershell
+# host 单测（纯逻辑）
+tests\run-tests.ps1
+# Thumb 编译矩阵（默认 src\*.c）
+powershell -File tests\compile\matrix.ps1
+# QEMU 裸机骨架
+.\tests\qemu\an385\run.ps1
+```
+
+**下一迭代待办（按优先级）**
+- [ ] 把库真正跑进 QEMU：SysTick 时基 + 简易 malloc + 两个任务（Yield/等待/超时）运行级断言
+- [ ] 示例工程迁移到 v2 接口；README / API 文档更新（当前以头文件注释为准）
+- [ ] 运行期验证：上下文切换、ISR 通知、超时唤醒（QEMU/真机）
+- [ ] 清理 `legacy/`（确认 v2 稳定后移除）
+
+**已知限制（如实记录）**
+- 上下文切换/帧迁移只做了编译验证，尚无运行级测试；旧实现的栈共享不变量在 v2 中沿用，需 QEMU 测试确认
+- Cortex-M0 仅验证到编译与 Thumb-1 编码；运行期需在 QEMU `microbit`/`mps2-an385` 或真机验证
+- 示例仍使用旧接口（在 `legacy/` 与 `examples/`），尚未迁移

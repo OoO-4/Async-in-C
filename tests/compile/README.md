@@ -123,3 +123,13 @@ Informational default run (`.\tests\compile\matrix.ps1`, no arguments) while the
 inline asm uses `ldr r2, [r1, #132]` (Thumb-2-only offset > 124 for Thumb-1);
 m3/m4/m7 accept it. That is a library ARMv6-M portability finding, not a harness
 defect â€” the matrix correctly reported it and exited 1.
+
+
+---
+
+## ±¸×¢£¨2026-12-13 Ö÷ agent ÊÕÎ²£©
+
+- README ÖĞ¼ÇÂ¼µÄ cortex-m0/cortex-m0plus Ê§°Ü£¨`ldr r2, [r1, #132]` ³¬ Thumb-1 Á¢¼´Êı·¶Î§£©ÒÑÓÉÖ÷ agent ĞŞ¸´£º
+  ÄÚºË `AsyncKernel` ×Ö¶ÎÖØÅÅ£¬°Ñ»ã±à·ÃÎÊµÄ `running`/`stack_base`/`flags` ÒÆµ½Ç° 124 ×Ö½ÚÄÚ¡£
+- ĞŞ¸´ºóÈ«Á¿¾ØÕó½á¹û£º**30 / 30 ×éºÏÍ¨¹ı**£¨5 Ä¿±ê ¡Á 6 Ô´ÎÄ¼ş£©¡£
+
