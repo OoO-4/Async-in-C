@@ -50,6 +50,11 @@ AsyncTcb *AsyncScheduler_Current(void)
     return async_kernel.running;
 }
 
+AsyncReg AsyncScheduler_StackBase(void)
+{
+    return async_kernel.stack_base;
+}
+
 void Async_GetDebugInfo(AsyncDebugInfo *info)
 {
     if (!info) {

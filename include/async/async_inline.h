@@ -23,6 +23,7 @@
 
 /** @brief 当前任务 TCB（内部接口，挂起宏用）。 */
 AsyncTcb *AsyncScheduler_Current(void);
+AsyncReg AsyncScheduler_StackBase(void);
 
 /** @brief 阻塞当前任务并切换到下一个上下文（不返回）。 */
 void AsyncScheduler_BlockCurrent(void) __attribute__((noreturn));
