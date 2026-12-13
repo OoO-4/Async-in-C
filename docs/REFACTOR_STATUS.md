@@ -1,0 +1,76 @@
+# v2 重构进度记录
+
+> 规则：约每 10 分钟更新一次「已完成 / 待完成 / 问题记录」。分支：`refactor/v2`（基线 `main`）。
+
+## 2026-12-13 14:20（启动）
+
+**已完成**
+- 创建分支 `refactor/v2`；目录骨架 `include/async/`、`src/`、`port/{cortex-m,host}/`、`tests/{host,compile,qemu}/`
+- 派发两个并行子任务：QEMU 裸机测试骨架（tests/qemu）、Thumb 编译矩阵脚本（tests/compile）
+
+**待完成**：公共头、内核模块、port 层、host 单测、编译矩阵、示例/文档
+
+**问题记录**
+- arm-none-eabi-gcc 未安装（网络限速），编译验证只能靠 Zig/clang；运行验证依赖 QEMU 方案
+
+## 14:30（结构定稿）
+
+**已完成**
+- Windows 大小写不敏感导致 `inc/` 与旧 `Inc/`、`src/` 与旧 `Src/` 冲突：
+  旧实现整体移至 `legacy/{Inc,Src}` 保留参考，新代码使用 `include/` + `src/`
+- 8 个公共接口头完成：`async.h`/`async_config.h`/`async_types.h`/`async_port.h`/`async_task.h`/
+  `async_coroutine.h`/`async_sync.h`/`async_time.h`
+  - `Async_` 前缀 + `AsyncStatus` 错误码；等待对象直接声明（无需宏）；Subject 自带 user 指针；
+    条件回调带 ctx（取代旧嵌套函数写法）；每个外部接口都有功能/参数/上下文注释
+
+## 14:40（port + 纯逻辑模块）
+
+**已完成**
+- `src/async_timer.h/.c`：无序表 O(1) 插入 + 递归归并排序 + 任意删除 + 批量到期 + 最近 deadline（可独立单测）
+- `src/async_time.c`：`AsyncTime_DecodeRaw` 纯函数解码、时间基准注册、tick 中断推进
+- `port/cortex-m/async_port_cm.c`：PRIMASK 临界区、DMB/ISB、WFI、SP/FP 读写、DWT 周期计数（零 CMSIS 依赖）
+- `port/host/async_port_host.c`：主机仿真 port
+
+**问题记录**：`async_types.h` 漏 `AsyncReg`；`async_timer.h` include 路径需 `async/async_types.h`
+
+## 14:50（内核主体）
+
+**已完成**
+- `src/async_sync.c`：Subject/Observer + Waitable 状态机（IDLE/WAITING/READY），通知/超时/唤醒短临界区
+- `src/async_scheduler.c`：system TCB 作环形运行队列哨兵、ISR 就绪队列、睡眠决策、任务创建/结束/Yield/阻塞、弱符号钩子
+- `src/async_context.c`：切换与协程入口/出口汇编，Thumb-1/Thumb-2 通用（`ldr`+`mov pc`、`.ltorg`）
+- `src/async_coroutine.c`：堆帧迁移 helper、栈帧协程退出、Yield / YieldMigrate
+
+**问题记录**
+- Thumb-1 无 `mov sp, rX` 可用写法：改用「算差值 + `add sp, rX`」
+- 栈帧协程退出去掉旧 SP 忙等循环（正常 C 返回已恢复 SP，只需恢复栈基准）
+
+## 15:15（测试第一轮）
+
+**已完成**
+- `tests/host/test_main.c`（26 检查点）：定时器乱序插入/排序/任意删除/边界到期、时间戳解码、最近 deadline
+- `tests/run-tests.ps1` 一键构建+运行；主机 gcc `-Wall -Wextra -Werror` 通过，**26 checks, 0 failed**
+- Zig/clang 编译矩阵首轮：M3/M4/M7 通过；M0/M0+ 因 `ldr rX,[r1,#imm]` 偏移越界失败
+
+**问题记录**
+- Thumb-1 的 LDR 立即数偏移上限 124：内核结构体 `flags` 偏移 132
+- 测试 `uint16_t counter=65536` 触发 `-Werror=overflow`
+
+## 15:35（编译矩阵全绿）
+
+**已完成**
+- 内核结构体重排：`running`/`stack_base`/`flags` 移入前 124 字节（代码注释说明 Thumb-1 约束）
+- 测试改用 60000 计数（=1ms@60kHz）
+- **编译矩阵：Cortex-M0 / M0+ / M3 / M4 / M7 全部通过**（6 源文件 × 5 目标，Zig/clang）
+- host 单测复跑通过
+
+**下一迭代待办**
+- [ ] QEMU 运行级测试接入（子任务骨架完成后合并）
+- [ ] 示例工程迁移到 v2 接口
+- [ ] README / 文档更新（当前以头文件注释为准）
+- [ ] 运行期验证：上下文切换、ISR 通知、超时唤醒（需 QEMU 或真机）
+- [ ] 旧 `legacy/` 目录清理
+
+**遗留问题**
+- 帧迁移/切换路径只做了编译验证，未做运行验证
+- 子任务 `qemu-harness`/`compile-matrix` 产物：编译矩阵脚本已生成，QEMU 骨架仍在收尾

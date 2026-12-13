@@ -1,0 +1,4 @@
+# Build outputs of the QEMU bare-metal harness (Zig caches, objects, QEMU
+# logs).  firmware.elf itself is already ignored by the root .gitignore.
+an385/out/
+an385/.zig-cache/

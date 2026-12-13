@@ -19,6 +19,10 @@ Release/
 *.axf
 *.list
 
+# 测试构建产物与工具缓存
+tests/**/out/
+**/.zig-cache/
+
 # 其他
 *.log
 *.tmp
