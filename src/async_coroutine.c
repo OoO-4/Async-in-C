@@ -47,6 +47,9 @@ AsyncReg ____Async_CoroutineEnterBody(AsyncCoroutineScope *scope, AsyncReg sp)
     for (; i < n; ++i) {
         dst[i] = src[i];
     }
+    /* 拷贝完成后由下面的 naked 入口把 SP 拉回共享栈边界：
+     * 原栈帧立即从当前执行栈中回收（栈不是堆，无需 free）；
+     * scope->sp 仅保留给退出时拷回。 */
     AsyncPort_CompilerBarrier();
     return scope->hp - scope->sp;
 }
@@ -61,6 +64,7 @@ __attribute__((naked, used)) void __Async_CoroutineEnter(AsyncCoroutineScope *sc
                      "ldr r0, [sp]\n\t"
                      "ldr r1, =async_kernel\n\t"
                      "ldr r1, [r1, %[sb]]\n\t"
+                     /* 栈帧已拷到 heap；SP 回到共享栈边界，逻辑释放栈上帧。 */
                      "mov sp, r1\n\t"
                      "bx r0\n\t"
                      ".ltorg\n\t" ::

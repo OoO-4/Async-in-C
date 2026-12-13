@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.4 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.5 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -147,27 +147,26 @@ Notify wake 2048/836; WaitFor(2 ms) 129345/128512; combined wait 68054/65616.
 
 FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
 `vTaskDelay(2 ms)` 127933/127960; combined wait 63176/63607. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
-so a 2 ms request can measure ~3 ms (up to +1 tick quantization); FreeRTOS `vTaskDelay` uses
-integer tick counts. This is a timeout-semantics difference, not CPU overhead.
+deadline earlier than the next tick triggers a busy-wait, so a 2 ms request measures ~2.02 ms; FreeRTOS `vTaskDelay` uses integer tick counts. This is a timing-semantics difference, not CPU overhead.
 ### 5.3 2..10 tasks yielding concurrently (cycles per switch)
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |
 | 2 | 201 / 61 | 349 / 188 |
-| 3 | 218 / 66 | 350 / 188 |
-| 4 | 215 / 64 | 352 / 189 |
-| 5 | 210 / 63 | 353 / 190 |
-| 6 | 211 / 63 | 352 / 190 |
-| 7 | 207 / 62 | 352 / 190 |
-| 8 | 208 / 62 | 355 / 190 |
-| 9 | 203 / 62 | 354 / 190 |
-| 10 | 204 / 62 | 354 / 190 |
+| 3 | 195 / 60 | 350 / 188 |
+| 4 | 192 / 58 | 352 / 189 |
+| 5 | 182 / 57 | 353 / 190 |
+| 6 | 178 / 57 | 352 / 190 |
+| 7 | 175 / 56 | 352 / 190 |
+| 8 | 174 / 56 | 355 / 190 |
+| 9 | 177 / 56 | 354 / 190 |
+| 10 | 172 / 56 | 354 / 190 |
 
 FreeRTOS peer/workers use the same priority as the bench task; otherwise `taskYIELD` does not
 switch to lower-priority tasks. DTCM shared-stack and nested trampoline tests are documented in
 `examples/bench/h750_stack/RESULT.md`.
 
-All hardware runs load into AXI SRAM and restore the original flash reset vector.
+Most hardware benchmarks are RAM-loaded; `examples/bench/h750_flash` programs internal flash and leaves its test image in place (option bytes untouched).
 
 ## 6. Timestamp: lock-free 3-domain multi-read
 

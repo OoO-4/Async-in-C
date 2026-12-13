@@ -295,6 +295,36 @@ AsyncFast(void, task_fast_outer, (void))
 }
 AsyncEnd
 
+static AsyncWaitable g_oo_wait_a;
+static AsyncWaitable g_oo_wait_b;
+static volatile uint32_t g_oo_a_done;
+static volatile uint32_t g_oo_b_done;
+static volatile uint32_t g_oo_local_ok;
+
+/* 乱序退出：A 先创建/先挂起，B 后创建但超时更短，B 先恢复并退出，
+ * 随后 A 恢复；两者局部变量必须保持。 */
+Async(void, oo_a, (void))
+{
+    volatile uint32_t guard = 0xA5A5A5A5u;
+    Async_WaitFor(&g_oo_wait_a, Async_Ms(4));
+    if (guard == 0xA5A5A5A5u) {
+        ++g_oo_local_ok;
+    }
+    g_oo_a_done = 1;
+}
+AsyncEnd
+
+Async(void, oo_b, (void))
+{
+    volatile uint32_t guard = 0x5A5A5A5Au;
+    Async_WaitFor(&g_oo_wait_b, Async_Ms(1));
+    if (guard == 0x5A5A5A5Au) {
+        ++g_oo_local_ok;
+    }
+    g_oo_b_done = 1;
+}
+AsyncEnd
+
 static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
 
@@ -359,6 +389,17 @@ Async(void, runner, (void))
           "fast inner completed", g_fast_inner_yields);
     check(g_fast_outer_done == 1 && g_fast_outer_after == 1,
           "fast LIFO outer resumed after inner", g_fast_outer_after);
+
+    /* 7.5) Async 乱序退出 */
+    st = Async_WaitInstall(&g_oo_wait_a, cond_never, 0, NULL, 0);
+    check(st == ASYNC_OK, "install oo a", (uint32_t)st);
+    st = Async_WaitInstall(&g_oo_wait_b, cond_never, 0, NULL, 0);
+    check(st == ASYNC_OK, "install oo b", (uint32_t)st);
+    check(Async_TaskCreate(oo_a) == ASYNC_OK, "create oo a", 1);
+    check(Async_TaskCreate(oo_b) == ASYNC_OK, "create oo b", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(10));
+    check(g_oo_b_done == 1 && g_oo_a_done == 1, "out-of-order exits", g_oo_a_done + g_oo_b_done);
+    check(g_oo_local_ok == 2, "out-of-order locals", g_oo_local_ok);
 
     /* 8) 多次超时等待（帧迁移） */
     st = Async_WaitInstall(&g_wait_migrate, cond_never, 0, NULL, 0);

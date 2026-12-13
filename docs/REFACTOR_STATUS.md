@@ -309,7 +309,7 @@ powershell -File tests\compile\matrix.ps1
       TCB 32 B；size64 每 worker 192 B 分配；N=4 896 B；stack 160 B；
       size1024 N=4 heap 4736 B、stack 1120 B；完整理论/实测见 docs/RAM_REPORT.md。
 - [x] 新增 `examples/bench/h750_flash`：内部 Flash 0x08000000 运行 counter/waiter/notifier，
-      magic FLAS、CFSR=0、yields=10、waiter/notify=1；自动备份/恢复原 Flash 并 verify。
+      magic FLAS、CFSR=0、yields=10、waiter/notify=1；自动备份/恢复原 Flash 并 verify（v0.2.4 起改为不还原）。
 - [x] 清理内部符号：删除未用的 AsyncScheduler_StackBase、dead helper 声明；
       scheduler 内部函数改 static；协程入口/出口内部函数改 __Async_ 前缀。
 - [x] 完整回归：host 219、GCC 35/35、Zig 30/30、QEMU 调度/时间戳、RAM/Flash 测试 PASS。
@@ -326,3 +326,12 @@ powershell -File tests\compile\matrix.ps1
       AsyncFast 峰值 RAM 约为 FreeRTOS 的 1/10，但严格 LIFO。
 - [x] Flash 测试改为**不还原**；测试镜像保留，不操作选项字节；magic FLAS、CFSR=0。
 - [x] examples/docs/RAM_REPORT 更新；host/GCC/Zig/QEMU + H750 RAM/FreeRTOS/Flash 回归 PASS。
+
+
+## 2026-12-14 01:10–01:40（v0.2.5：文档检查、乱序退出回归）
+
+- [x] 文档检查：README.en N 任务表/延时语义/Flash 行为修正；FRAMEWORK/ROADMAP 历史链接改为 legacy/；相对链接 0 broken。
+- [x] 新增 Async 乱序退出 QEMU 回归：A(4ms) 先挂起、B(1ms) 先退出、A 后退出，
+      跨挂起局部 guard 正常；确认栈帧入口立即回收、退出 free(heap)，Async 不需要 LIFO。
+- [x] docs/RAM_REPORT 补充 AsyncFast/FreeRTOS 对比和栈帧释放分析；Flash 不还原、不改选项字节。
+- [x] 回归：host 219、GCC 35/35、Zig 30/30、QEMU 调度/时间戳 PASS，examples 6 固件构建 OK。

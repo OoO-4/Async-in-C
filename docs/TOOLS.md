@@ -543,3 +543,12 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - 480 MHz（HSI PLL）Async/FreeRTOS 测试通过；2ms 等待约 2001–2005 µs。
 - 2~10 任务 Yield、32 节点乱序定时器增删、抖动测试已加入 examples/bench。
 - 详细数据：`docs/VERIFY_v0.2.2.md`、`docs/PERF.md`、各 benchmark 的 `RESULT.md`。
+
+
+## 16. v0.2.5 文档/测试状态（2026-12-14）
+
+- 任务宏统一为 `Async` / `AsyncFast` / `AsyncEnd`（v1 legacy 文档与示例保留旧名）。
+- Async 入口拷贝到 heap 后立即 `mov sp, stack_base` 回收栈帧；退出时拷回并 `free(heap)`。
+- 新增 QEMU 乱序退出回归：A 先挂起、B 先退出、A 后退出，局部 guard 正常。
+- RAM 水位线/AsyncFast/FreeRTOS 对比见 `docs/RAM_REPORT.md`。
+- Flash 测试运行后保留测试镜像，不操作选项字节。

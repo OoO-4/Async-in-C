@@ -6,7 +6,7 @@
 > **协作式调度 + Async 自动按需堆帧 + AsyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.4（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.5（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -224,10 +224,10 @@ FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYI
 - 切换：Async 233/68 cycles；FreeRTOS 188/91 cycles（Cache 开时 Async 更小，Cache 关时
   Async 的帧迁移入口开销摊到基准中略高）；
 - 条件等待唤醒：Async 2054/814 vs FreeRTOS 3670/1849（Async 约少 1.8~2.3 倍）；
-- 延时类等待：Async 用 16.16 时间戳 + 1ms tick 判定，2ms 请求实测约 3ms、1ms 通知约 2ms
+- 延时类等待：Async 用 16.16 时间戳 + 1ms tick 判定；deadline 早于下一 tick 时忙等，2ms 请求实测约 2.02ms
   （最多 +1 tick 量化）；FreeRTOS `vTaskDelay` 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
   这是超时语义差异，不是 CPU 执行开销；
-- 全部真机运行均为 RAM 加载，不写 Flash，结束后恢复原固件复位向量。
+- 除 `examples/bench/h750_flash` 外，真机基准均为 RAM 加载；Flash 测试将镜像写入内部 Flash 并保留（不操作选项字节）。
 
 ## 7. 时间戳：无锁三域多读（无回退）
 
@@ -270,7 +270,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.4）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.5）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可
