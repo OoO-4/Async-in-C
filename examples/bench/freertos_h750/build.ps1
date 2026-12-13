@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param(
     [string] $GccPath = 'C:\Program Files\ST\STM32CubeIDE_1.15.1\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\tools\bin\arm-none-eabi-gcc.exe',
-    [switch] $Clean
+    [switch] $Clean,
+[switch] $Clock480
 )
 $ErrorActionPreference = 'Stop'
 
@@ -65,6 +66,9 @@ $flags = @(
     '-I', $cmsisDevice,
     '-I', $cmsisCore
 )
+if ($Clock480) {
+    $flags += @('-DASYNC_BENCH_480MHZ=1', '-DconfigCPU_CLOCK_HZ=480000000UL')
+}
 
 $objects = @()
 foreach ($source in $sources) {

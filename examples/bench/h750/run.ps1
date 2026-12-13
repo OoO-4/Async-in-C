@@ -19,7 +19,8 @@
 [CmdletBinding()]
 param(
     [int] $Port = 61234,
-    [int] $TimeoutSeconds = 120
+    [int] $TimeoutSeconds = 120,
+[switch] $Clock480
 )
 $ErrorActionPreference = 'Stop'
 
@@ -54,7 +55,7 @@ $programmerCli = Find-PluginTool 'com.st.stm32cube.ide.mcu.externaltools.cubepro
 $programmerBin = Split-Path $programmerCli -Parent
 
 Write-Host ('[bench] ' + $scriptDir)
-& (Join-Path $scriptDir 'build.ps1') -Clean:$false
+& (Join-Path $scriptDir 'build.ps1') -Clean:$false -Clock480:$Clock480
 if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' 1 }
 
 $elf = Join-Path $scriptDir 'bench.elf'
@@ -135,6 +136,12 @@ $ynv = @()
 if ($yn.Success) {
     for ($i = 1; $i -le 18; $i++) { $ynv += [Convert]::ToUInt32($yn.Groups[$i].Value) }
 }
+$tm = [regex]::Match($gdbText, 'TIMER ' + (('([0-9]+) ' * 8).TrimEnd()))
+$tmv = @()
+if ($tm.Success) { for ($i = 1; $i -le 8; $i++) { $tmv += [Convert]::ToUInt32($tm.Groups[$i].Value) } }
+$jt = [regex]::Match($gdbText, 'JIT ' + (('([0-9]+) ' * 4).TrimEnd()))
+$jtv = @()
+if ($jt.Success) { for ($i = 1; $i -le 4; $i++) { $jtv += [Convert]::ToUInt32($jt.Groups[$i].Value) } }
 $cc0 = [Convert]::ToUInt32($r.cc0, 16)
 $cc1 = [Convert]::ToUInt32($r.cc1, 16)
 $dc0 = if (($cc0 -band 0x10000) -ne 0) { 'on' } else { 'off' }
@@ -172,6 +179,18 @@ if ($ynv.Count -eq 18) {
     for ($n = 2; $n -le 10; $n++) {
         $lines += ('    n=' + $n + ' : ' + $ynv[2*($n-2)] + ' / ' + $ynv[2*($n-2)+1])
     }
+}
+if ($tmv.Count -eq 8) {
+    $lines += @('', '  软件定时器（32 节点乱序增删，Cache 关/开）:',
+        ('    插入/节点     : ' + $tmv[0] + ' / ' + $tmv[4]),
+        ('    删除/节点     : ' + $tmv[1] + ' / ' + $tmv[5]),
+        ('    到期/节点     : ' + $tmv[2] + ' / ' + $tmv[6]),
+        ('    NextDeadline  : ' + $tmv[3] + ' / ' + $tmv[7]))
+}
+if ($jtv.Count -eq 4) {
+    $lines += @('', '  2ms 延时抖动（8 次 min/max）:',
+        ('    Cache 关 : ' + $jtv[0] + ' / ' + $jtv[2] + ' cycles'),
+        ('    Cache 开 : ' + $jtv[1] + ' / ' + $jtv[3] + ' cycles'))
 }
 $lines += @('','')
 Write-Host ''

@@ -278,15 +278,45 @@ void AsyncScheduler_TaskExit(void)
 void AsyncScheduler_YieldCurrent(void)
 {
     AsyncTcb *self = async_kernel.running;
-    AsyncList_Remove(self);
-    AsyncList_InsertBefore(&async_kernel.system, self);
-    AsyncTcb *next = AsyncScheduler_PickNext();
-    if (next == self) {
-        /* 只有一个可运行任务：先回系统任务，让定时器/等待队列得到处理 */
-        next = &async_kernel.system;
+    AsyncTcb *sentinel = &async_kernel.system;
+    AsyncTcb *next = self->next;
+
+    /* 只有一个可运行任务：不必改动链表，直接回系统任务处理定时器/唤醒。 */
+    if (next == sentinel) {
+        AsyncScheduler_PrepareSwitch(sentinel);
+        AsyncContext_SwitchTo(sentinel);
+        return;
     }
-    AsyncScheduler_PrepareSwitch(next);
-    AsyncContext_SwitchTo(next);
+
+    if (self != sentinel->next || self->fast) {
+        /* 非队头 / fast 作用域：保留通用路径（fast 过滤会改变队头选择）。 */
+        AsyncList_Remove(self);
+        AsyncList_InsertBefore(sentinel, self);
+        AsyncTcb *n = AsyncScheduler_PickNext();
+        if (n == self) {
+            n = sentinel;
+        }
+        AsyncScheduler_PrepareSwitch(n);
+        AsyncContext_SwitchTo(n);
+        return;
+    }
+
+    /* 常见路径：当前任务就是队头。把队头挪到队尾（等价的 FIFO 旋转），
+     * 再切到新队头。避免通用 remove/insert 的哨兵分支与 PickNext 重新扫描。 */
+    AsyncTcb *tail = sentinel->prev;
+    sentinel->next = next;
+    next->prev = sentinel;
+    self->prev = tail;
+    tail->next = self;
+    self->next = sentinel;
+    sentinel->prev = self;
+
+    AsyncTcb *chosen = next;
+    while (chosen != sentinel && chosen->fast && chosen->fast != async_kernel.fast_top) {
+        chosen = chosen->next;
+    }
+    AsyncScheduler_PrepareSwitch(chosen ? chosen : sentinel);
+    AsyncContext_SwitchTo(chosen ? chosen : sentinel);
 }
 
 void AsyncScheduler_BlockCurrent(void)
@@ -389,7 +419,19 @@ void AsyncScheduler_RunLoop(void)
         Async_IdleHook();
         AsyncScheduler_DrainWakeQueue();
         AsyncTime wake;
-        if (AsyncTimerQueue_NextDeadline(&async_timers, &wake) && wake <= Async_Now()) {
+        bool has_wake = AsyncTimerQueue_NextDeadline(&async_timers, &wake);
+        if (has_wake && wake <= Async_Now()) {
+            continue;
+        }
+        if (has_wake && wake < async_kernel.next_time) {
+            /* 参考 v1：下一个 deadline 早于下一 tick 时忙等，
+             * 避免为了 1ms 软件定时器额外睡到 tick 边界。 */
+            while (Async_Now() < wake) {
+                if (async_kernel.wake.head != async_kernel.wake.tail) {
+                    break;
+                }
+                AsyncPort_CompilerBarrier();
+            }
             continue;
         }
         AsyncPort_WaitForInterrupt();

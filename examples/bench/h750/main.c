@@ -17,6 +17,9 @@
 
 #include "stm32h750xx.h"
 #include "async/async.h"
+#include "async_timer.h"
+
+static void bench_done(void) __attribute__((noreturn, used, noinline));
 
 /* ---------------- 结果块（GDB 读取 0x24040000） ---------------- */
 
@@ -41,6 +44,12 @@ typedef struct {
     volatile uint32_t fallbacks;
     volatile uint32_t ldr_at_start;
     volatile uint32_t yield_n[9][2]; /* [n-2][cache off/on]，n=2..10 任务同时 Yield */
+    volatile uint32_t timer_ins[2];  /* 32 个乱序软件定时器插入：每节点平均周期 */
+    volatile uint32_t timer_del[2];  /* 乱序提前删除一半：每节点平均周期 */
+    volatile uint32_t timer_exp[2];  /* 到期批量摘取：每节点平均周期 */
+    volatile uint32_t timer_next[2]; /* NextDeadline 每次平均周期 */
+    volatile uint32_t delay_min[2];  /* 2ms 延时抖动：最小值 */
+    volatile uint32_t delay_max[2];  /* 2ms 延时抖动：最大值 */
 } BenchResult;
 
 volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4)));
@@ -100,6 +109,56 @@ void free(void *ptr)
     g_free_list = b;
 }
 
+
+#if defined(ASYNC_BENCH_480MHZ)
+/* HSE 25 MHz → PLL1 480 MHz（与 examples/STM32H750VBTX 的 480 MHz 配置一致）。
+ * 仅用于 RAM 加载基准；不写 Flash。 */
+static void clock_config_480(void)
+{
+    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_LATENCY_4WS;
+    RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
+    (void)RCC->APB4ENR;
+
+    PWR->CR3 |= PWR_CR3_LDOEN;
+    PWR->D3CR = (PWR->D3CR & ~PWR_D3CR_VOS) | PWR_D3CR_VOS;
+    for (volatile uint32_t t = 1000000u; t && !(PWR->D3CR & PWR_D3CR_VOSRDY); --t) {
+    }
+    if (!(PWR->D3CR & PWR_D3CR_VOSRDY)) {
+        g_result.magic = 0x48000001u;
+        bench_done();
+    }
+
+    /* HSI 64 MHz / 8 = 8 MHz，PLL1 N=120 → 960 MHz VCO，P=2 → 480 MHz。 */
+    RCC->PLLCKSELR = (RCC->PLLCKSELR & ~(RCC_PLLCKSELR_DIVM1_Msk | RCC_PLLCKSELR_PLLSRC_Msk)) |
+                     (8u << RCC_PLLCKSELR_DIVM1_Pos) | RCC_PLLCKSELR_PLLSRC_HSI;
+    RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL1FRACEN | RCC_PLLCFGR_PLL1VCOSEL |
+                                     RCC_PLLCFGR_PLL1RGE)) |
+                   RCC_PLLCFGR_PLL1RGE_3;
+    RCC->PLL1DIVR = (120u - 1u) | ((2u - 1u) << RCC_PLL1DIVR_P1_Pos) |
+                    ((2u - 1u) << RCC_PLL1DIVR_Q1_Pos) | ((2u - 1u) << RCC_PLL1DIVR_R1_Pos);
+    RCC->PLL1FRACR = 0;
+    RCC->CR |= RCC_CR_PLL1ON;
+    for (volatile uint32_t t = 1000000u; t && !(RCC->CR & RCC_CR_PLL1RDY); --t) {
+    }
+    if (!(RCC->CR & RCC_CR_PLL1RDY)) {
+        g_result.magic = 0x48000002u;
+        bench_done();
+    }
+
+    RCC->D1CFGR = (0u << RCC_D1CFGR_D1CPRE_Pos) | (0x8u << RCC_D1CFGR_HPRE_Pos) |
+                  (0x4u << RCC_D1CFGR_D1PPRE_Pos);
+    RCC->D2CFGR = (0x4u << RCC_D2CFGR_D2PPRE1_Pos) | (0x4u << RCC_D2CFGR_D2PPRE2_Pos);
+    RCC->D3CFGR = (0x4u << RCC_D3CFGR_D3PPRE_Pos);
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL1;
+    for (volatile uint32_t t = 1000000u; t && ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL1); --t) {
+    }
+    if ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL1) {
+        g_result.magic = 0x48000003u;
+        bench_done();
+    }
+}
+#endif
+
 /* ---------------- DWT / TIM2 ---------------- */
 
 #define DWT_LAR (*(volatile uint32_t *)0xE0001FB0u)
@@ -121,7 +180,11 @@ static void timer_config(size_t reload, void (*irq)(void))
     RCC->APB1LENR |= RCC_APB1LENR_TIM2EN;
     (void)RCC->APB1LENR;
     TIM2->CR1 = 0;
+#if defined(ASYNC_BENCH_480MHZ)
+    TIM2->PSC = 3; /* APB1 timer 240 MHz /4 = 60 MHz, 1 ms = 60000 */
+#else
     TIM2->PSC = 0;
+#endif
     TIM2->ARR = (uint32_t)reload;
     TIM2->CNT = 0;
     TIM2->EGR = TIM_EGR_UG;
@@ -320,6 +383,98 @@ async(void, measure_yield_n, (volatile uint32_t *out, uint32_t n))
 }
 async_end
 
+#define TIMER_BENCH_N 32u
+static AsyncTimerQueue g_timer_queue;
+static AsyncTimer g_timer_nodes[TIMER_BENCH_N];
+static uint32_t g_timer_order[TIMER_BENCH_N];
+
+static void measure_timer_ops(uint32_t pass)
+{
+    const uint32_t reps = 8u;
+    uint32_t sum_ins = 0, sum_next = 0, sum_del = 0, sum_exp = 0;
+    uint32_t total_removed = 0, total_expired = 0;
+
+    for (uint32_t rep = 0; rep < reps; ++rep) {
+        AsyncTimerQueue_Init(&g_timer_queue);
+        for (uint32_t i = 0; i < TIMER_BENCH_N; ++i) {
+            g_timer_nodes[i].deadline = (AsyncTime)(((i * 37u + 11u + rep) % 97u) << 16);
+            g_timer_nodes[i].next = NULL;
+            g_timer_nodes[i].prev = NULL;
+            g_timer_nodes[i].owner = NULL;
+            g_timer_nodes[i].list = 0;
+            g_timer_order[i] = (i * 13u + 7u) % TIMER_BENCH_N;
+        }
+
+        uint32_t c0 = dwt_now();
+        for (uint32_t i = 0; i < TIMER_BENCH_N; ++i) {
+            AsyncTimerQueue_Insert(&g_timer_queue, &g_timer_nodes[i]);
+        }
+        uint32_t c1 = dwt_now();
+        sum_ins += c1 - c0;
+
+        uint32_t c2 = dwt_now();
+        for (uint32_t i = 0; i < 1000u; ++i) {
+            AsyncTime next;
+            (void)AsyncTimerQueue_NextDeadline(&g_timer_queue, &next);
+        }
+        uint32_t c3 = dwt_now();
+        sum_next += c3 - c2;
+
+        uint32_t c4 = dwt_now();
+        AsyncTimer *min_node = &g_timer_nodes[0];
+        for (uint32_t i = 1; i < TIMER_BENCH_N; ++i) {
+            if (g_timer_nodes[i].deadline < min_node->deadline) {
+                min_node = &g_timer_nodes[i];
+            }
+        }
+        AsyncTimerQueue_Remove(min_node);
+        uint32_t removed = 1u;
+        for (uint32_t i = 0; i < TIMER_BENCH_N; i += 2) {
+            AsyncTimer *node = &g_timer_nodes[g_timer_order[i]];
+            if (node != min_node) {
+                AsyncTimerQueue_Remove(node);
+                ++removed;
+            }
+        }
+        uint32_t c5 = dwt_now();
+        sum_del += c5 - c4;
+        total_removed += removed;
+
+        uint32_t c6 = dwt_now();
+        AsyncTimerQueue_Sort(&g_timer_queue);
+        uint32_t expired = 0;
+        AsyncTimer *e = AsyncTimerQueue_TakeExpired(&g_timer_queue, (AsyncTime)~(AsyncTime)0);
+        while (e) {
+            e = e->next;
+            ++expired;
+        }
+        uint32_t c7 = dwt_now();
+        sum_exp += c7 - c6;
+        total_expired += expired;
+    }
+
+    g_result.timer_ins[pass] = sum_ins / (TIMER_BENCH_N * reps);
+    g_result.timer_next[pass] = sum_next / (1000u * reps);
+    g_result.timer_del[pass] = sum_del / (total_removed ? total_removed : 1u);
+    g_result.timer_exp[pass] = sum_exp / (total_expired ? total_expired : 1u);
+}
+
+async(void, measure_delay_jitter, (volatile uint32_t *out_min, volatile uint32_t *out_max))
+{
+    uint32_t lo = 0xFFFFFFFFu;
+    uint32_t hi = 0u;
+    for (uint32_t i = 0; i < 8u; ++i) {
+        uint32_t c0 = dwt_now();
+        Async_WaitFor(&g_wait_timeout, Async_Ms(2));
+        uint32_t dt = dwt_now() - c0;
+        if (dt < lo) lo = dt;
+        if (dt > hi) hi = dt;
+    }
+    *out_min = lo;
+    *out_max = hi;
+}
+async_end
+
 static void measure_pass(uint32_t pass)
 {
     (void)Async_TaskCreate(peer_yield);
@@ -330,6 +485,8 @@ static void measure_pass(uint32_t pass)
     for (uint32_t n = 2u; n <= 10u; ++n) {
         measure_yield_n(&g_result.yield_n[n - 2u][pass], n);
     }
+    measure_timer_ops(pass);
+    measure_delay_jitter(&g_result.delay_min[pass], &g_result.delay_max[pass]);
     measure_notify(&g_result.notify_cycles[pass]);
     measure_timeout(&g_result.timeout_cycles[pass]);
     measure_combined(&g_result.combined_cycles[pass]);
@@ -417,7 +574,13 @@ int main(void)
     }
 
     /* 第一遍假设 HSI 64MHz：实测每 tick DWT 周期后再修正 */
-    if (Async_SetTimebase(64000u, (volatile uint16_t *)&TIM2->CNT, timer_config, NULL) != ASYNC_OK) {
+#if defined(ASYNC_BENCH_480MHZ)
+    clock_config_480();
+    const size_t counter_khz = 60000u;
+#else
+    const size_t counter_khz = 64000u;
+#endif
+    if (Async_SetTimebase(counter_khz, (volatile uint16_t *)&TIM2->CNT, timer_config, NULL) != ASYNC_OK) {
         g_result.magic = 0x0BAD0002u;
         for (;;) {
         }
@@ -426,7 +589,7 @@ int main(void)
     }
     uint32_t cycles_per_tick = g_tick_ts[2] - g_tick_ts[1];
     if (cycles_per_tick == 0u) cycles_per_tick = 64000u;
-    if (Async_SetTimebase((size_t)cycles_per_tick, (volatile uint16_t *)&TIM2->CNT,
+    if (Async_SetTimebase(counter_khz, (volatile uint16_t *)&TIM2->CNT,
                           timer_config, NULL) != ASYNC_OK) {
         g_result.magic = 0x0BAD0003u;
         for (;;) {

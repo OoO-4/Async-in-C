@@ -5,7 +5,9 @@
 #define configUSE_PREEMPTION 1
 #define configUSE_TIME_SLICING 0
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
+#ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ 64000000UL
+#endif
 #define configTICK_RATE_HZ 1000
 #define configMAX_PRIORITIES 4
 #define configTICK_TYPE_WIDTH_IN_BITS 1 /* 32-bit TickType_t */

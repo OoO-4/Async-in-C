@@ -19,7 +19,8 @@
 [CmdletBinding()]
 param(
     [int] $Port = 61234,
-    [int] $TimeoutSeconds = 120
+    [int] $TimeoutSeconds = 120,
+[switch] $Clock480
 )
 $ErrorActionPreference = 'Stop'
 
@@ -54,7 +55,7 @@ $programmerCli = Find-PluginTool 'com.st.stm32cube.ide.mcu.externaltools.cubepro
 $programmerBin = Split-Path $programmerCli -Parent
 
 Write-Host ('[bench] ' + $scriptDir)
-& (Join-Path $scriptDir 'build.ps1') -Clean:$false
+& (Join-Path $scriptDir 'build.ps1') -Clean:$false -Clock480:$Clock480
 if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' 1 }
 
 $elf = Join-Path $scriptDir 'freertos.elf'

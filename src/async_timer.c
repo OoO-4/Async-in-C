@@ -1,8 +1,13 @@
 /**
  * @file async_timer.c
- * @brief 软件定时器队列：无序表 O(1) 插入 + 归并排序有序表。
+ * @brief 软件定时器队列：
+ *  - 无序表维护头节点为最早 deadline，插入 O(1) 头插/尾插；
+ *  - 无序头被消费（到期或提前移除）时，用带缓存的归并排序并入有序表；
+ *  - 有序表按 deadline 升序，批量摘取到期节点。
  */
 #include "async_timer.h"
+
+#define ASYNC_TIMER_MERGE_LEVELS 12u /* 支持最多 2^12 个无序节点 */
 
 static AsyncTimer *AsyncTimer_Merge(AsyncTimer *l1, AsyncTimer *l2)
 {
@@ -22,20 +27,39 @@ static AsyncTimer *AsyncTimer_Merge(AsyncTimer *l1, AsyncTimer *l2)
     return dummy.next;
 }
 
+/* 带缓存的归并排序：每个节点只被归并 O(log n) 次，避免递归分割的多次遍历。 */
 static AsyncTimer *AsyncTimer_SortList(AsyncTimer *head)
 {
-    if (!head || !head->next) {
-        return head;
+    AsyncTimer *cache[ASYNC_TIMER_MERGE_LEVELS];
+    for (unsigned i = 0; i < ASYNC_TIMER_MERGE_LEVELS; ++i) {
+        cache[i] = NULL;
     }
-    AsyncTimer *slow = head;
-    AsyncTimer *fast = head->next;
-    while (fast && fast->next) {
-        slow = slow->next;
-        fast = fast->next->next;
+    AsyncTimer *next;
+    cache[0] = head;
+    while (cache[0]) {
+        next = cache[0]->next;
+        cache[0]->next = NULL;
+        unsigned level = 0u;
+        while (cache[level] && cache[level + 1u] &&
+               (level + 1u) < ASYNC_TIMER_MERGE_LEVELS) {
+            cache[level + 1u] = AsyncTimer_Merge(cache[level], cache[level + 1u]);
+            cache[level] = NULL;
+            ++level;
+        }
+        if ((level + 1u) < ASYNC_TIMER_MERGE_LEVELS) {
+            cache[level + 1u] = cache[level];
+            cache[level] = NULL;
+        } else {
+            /* 超出缓存层数：把当前层并入最高层，保持有序。 */
+            cache[level] = AsyncTimer_Merge(cache[level], NULL);
+        }
+        cache[0] = next;
     }
-    AsyncTimer *right = slow->next;
-    slow->next = NULL;
-    return AsyncTimer_Merge(AsyncTimer_SortList(head), AsyncTimer_SortList(right));
+    AsyncTimer *sorted = NULL;
+    for (unsigned i = 0; i < ASYNC_TIMER_MERGE_LEVELS; ++i) {
+        sorted = AsyncTimer_Merge(sorted, cache[i]);
+    }
+    return sorted;
 }
 
 static void AsyncTimerQueue_RelinkOrdered(AsyncTimerQueue *q, AsyncTimer *head)
@@ -65,13 +89,19 @@ void AsyncTimerQueue_Insert(AsyncTimerQueue *q, AsyncTimer *timer)
     timer->owner = q;
     timer->list = 1;
     timer->next = NULL;
-    timer->prev = q->un_tail;
-    if (q->un_tail) {
-        q->un_tail->next = timer;
-    } else {
+    if (!q->un_head) {
+        timer->prev = NULL;
+        q->un_head = q->un_tail = timer;
+    } else if (timer->deadline <= q->un_head->deadline) {
+        timer->prev = NULL;
+        timer->next = q->un_head;
+        q->un_head->prev = timer;
         q->un_head = timer;
+    } else {
+        timer->prev = q->un_tail;
+        q->un_tail->next = timer;
+        q->un_tail = timer;
     }
-    q->un_tail = timer;
 }
 
 void AsyncTimerQueue_Sort(AsyncTimerQueue *q)
@@ -105,25 +135,39 @@ void AsyncTimerQueue_Remove(AsyncTimer *timer)
         } else {
             q->ord_tail = timer->prev;
         }
-    } else if (timer->list == 1) {
-        if (timer->prev) {
-            timer->prev->next = timer->next;
-        } else {
-            q->un_head = timer->next;
-        }
-        if (timer->next) {
-            timer->next->prev = timer->prev;
-        } else {
-            q->un_tail = timer->prev;
-        }
+        timer->owner = NULL;
+        timer->list = 0;
+        timer->next = timer->prev = NULL;
+        return;
+    }
+
+    bool was_un_head = (q->un_head == timer);
+    if (timer->prev) {
+        timer->prev->next = timer->next;
+    } else {
+        q->un_head = timer->next;
+    }
+    if (timer->next) {
+        timer->next->prev = timer->prev;
+    } else {
+        q->un_tail = timer->prev;
     }
     timer->owner = NULL;
     timer->list = 0;
     timer->next = timer->prev = NULL;
+
+    /* 无序头被提前摘除：合并剩余无序节点到有序表，保持头节点最早。 */
+    if (was_un_head) {
+        AsyncTimerQueue_Sort(q);
+    }
 }
 
 AsyncTimer *AsyncTimerQueue_TakeExpired(AsyncTimerQueue *q, AsyncTime now)
 {
+    /* 无序头是当前最早节点；若它已到期，先把无序表并入有序表。 */
+    if (q->un_head && q->un_head->deadline <= now) {
+        AsyncTimerQueue_Sort(q);
+    }
     if (!q->ord_head || q->ord_head->deadline > now) {
         return NULL;
     }
@@ -154,11 +198,9 @@ bool AsyncTimerQueue_NextDeadline(AsyncTimerQueue *q, AsyncTime *out)
         best = q->ord_head->deadline;
         found = true;
     }
-    for (AsyncTimer *node = q->un_head; node; node = node->next) {
-        if (!found || node->deadline < best) {
-            best = node->deadline;
-            found = true;
-        }
+    if (q->un_head && (!found || q->un_head->deadline < best)) {
+        best = q->un_head->deadline;
+        found = true;
     }
     if (found && out) {
         *out = best;

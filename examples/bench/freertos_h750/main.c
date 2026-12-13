@@ -45,6 +45,33 @@ uint8_t ucHeap[configTOTAL_HEAP_SIZE] __attribute__((aligned(8)));
 void *memset(void *dst, int c, size_t n) { uint8_t *d = (uint8_t *)dst; while (n--) *d++ = (uint8_t)c; return dst; }
 void *memcpy(void *dst, const void *src, size_t n) { uint8_t *d = (uint8_t *)dst; const uint8_t *s = (const uint8_t *)src; while (n--) *d++ = *s++; return dst; }
 
+#if defined(ASYNC_BENCH_480MHZ)
+static void clock_config_480(void)
+{
+    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_LATENCY_4WS;
+    RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
+    (void)RCC->APB4ENR;
+    PWR->CR3 |= PWR_CR3_LDOEN;
+    PWR->D3CR = (PWR->D3CR & ~PWR_D3CR_VOS) | PWR_D3CR_VOS;
+    while (!(PWR->D3CR & PWR_D3CR_VOSRDY)) { }
+    RCC->PLLCKSELR = (RCC->PLLCKSELR & ~(RCC_PLLCKSELR_DIVM1_Msk | RCC_PLLCKSELR_PLLSRC_Msk)) |
+                     (8u << RCC_PLLCKSELR_DIVM1_Pos) | RCC_PLLCKSELR_PLLSRC_HSI;
+    RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL1FRACEN | RCC_PLLCFGR_PLL1VCOSEL |
+                                     RCC_PLLCFGR_PLL1RGE)) | RCC_PLLCFGR_PLL1RGE_3;
+    RCC->PLL1DIVR = (120u - 1u) | ((2u - 1u) << RCC_PLL1DIVR_P1_Pos) |
+                    ((2u - 1u) << RCC_PLL1DIVR_Q1_Pos) | ((2u - 1u) << RCC_PLL1DIVR_R1_Pos);
+    RCC->PLL1FRACR = 0;
+    RCC->CR |= RCC_CR_PLL1ON;
+    while (!(RCC->CR & RCC_CR_PLL1RDY)) { }
+    RCC->D1CFGR = (0u << RCC_D1CFGR_D1CPRE_Pos) | (0x8u << RCC_D1CFGR_HPRE_Pos) |
+                  (0x4u << RCC_D1CFGR_D1PPRE_Pos);
+    RCC->D2CFGR = (0x4u << RCC_D2CFGR_D2PPRE1_Pos) | (0x4u << RCC_D2CFGR_D2PPRE2_Pos);
+    RCC->D3CFGR = (0x4u << RCC_D3CFGR_D3PPRE_Pos);
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL1;
+    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL1) { }
+}
+#endif
+
 #define DWT_LAR (*(volatile uint32_t *)0xE0001FB0u)
 static inline uint32_t dwt_now(void) { return DWT->CYCCNT; }
 
@@ -210,6 +237,10 @@ static void measure_pass(uint32_t pass)
 static void bench_task(void *arg)
 {
     (void)arg;
+    while (g_tick_n < 3u) {
+        vTaskDelay(1);
+    }
+    g_result.cpu_khz = g_tick_ts[2] - g_tick_ts[1];
     (void)xTaskCreate(peer_task, "peer", configMINIMAL_STACK_SIZE, NULL, 2, NULL);
     g_sem = xSemaphoreCreateBinary();
 
@@ -243,6 +274,9 @@ int main(void)
 {
     g_result.ldr_at_start = *(volatile uint32_t *)0x08000004u;
     g_result.cfsr = 0;
+#if defined(ASYNC_BENCH_480MHZ)
+    clock_config_480();
+#endif
     if (!dwt_init()) {
         g_result.magic = 0x0BAD0001u;
         for (;;) {
