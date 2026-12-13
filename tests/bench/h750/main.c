@@ -1,79 +1,96 @@
 ﻿/**
  * @file main.c
- * @brief STM32H750 (Cortex-M7) DWT 插桩基准：时间戳读取开销、三域竞争回退、tick 周期。
+ * @brief STM32H750 (Cortex-M7) DWT 插桩基准：时间戳、任务切换、条件等待、延时等待、组合等待。
  *
- * 运行方式：通过 ST-LINK/GDB 把本 ELF **加载到 AXI SRAM**（不写 Flash），
- * 设置 SP/PC 后运行约 3~4 秒，结果写入固定地址 0x24040000，由 GDB 读回。
+ * 运行方式：通过 ST-LINK/GDB 把本 ELF 加载到 AXI SRAM（不写 Flash），
+ * 结果写入固定地址 0x24040000，由 GDB 读回。
  *
- * 时基：TIM2 递增计数（低 16 位作为硬件域），update 中断 1ms tick；
- * DWT CYCCNT 作为周期计数器（需 M7 的 DWT->LAR 解锁）。
+ * 同一固件跑两遍（Cache 关 / 开），每遍测量：
+ *  - Async_Now() 读取开销（min/avg）
+ *  - 任务切换（两任务 ping-pong Yield，取每切换平均周期）
+ *  - 条件等待唤醒（Subject/Notify）
+ *  - 延时等待（Async_WaitFor 2ms）
+ *  - 组合等待（条件 Notify + 10ms 超时，通知方延时 1ms）
  */
+#include <stddef.h>
 #include <stdint.h>
 
 #include "stm32h750xx.h"
-#include "async/async_time.h"
+#include "async/async.h"
 
-/* ---------------- 结果块（GDB 读取） ---------------- */
+/* ---------------- 结果块（GDB 读取 0x24040000） ---------------- */
 
 typedef struct {
-    volatile uint32_t magic;       /* 'DWTB' 表示完成，0xFA017 表示 HardFault */
+    volatile uint32_t magic;        /* 'DWTB' 完成；0xFA017 HardFault */
     volatile uint32_t cfsr;
-    volatile uint32_t cpu_khz_est; /* 一个 tick 内 DWT 周期数（TIM2 时钟≈CPU 时即 kHz） */
-    volatile uint32_t now_min;     /* Async_Now 最少周期 */
-    volatile uint32_t now_avg;     /* Async_Now 平均周期 */
-    volatile uint32_t isr_min;     /* TIM2 中断最少周期 */
-    volatile uint32_t isr_max;     /* TIM2 中断最多周期 */
-    volatile uint32_t reads;       /* 单调性测试读数 */
-    volatile uint32_t rollbacks;   /* 回退次数 */
-    volatile uint32_t max_back;    /* 最大回退量（16.16ms LSB） */
-    volatile uint32_t retries;     /* seqlock 重试 */
-    volatile uint32_t fallbacks;   /* 兜底次数 */
-    volatile uint32_t ticks;       /* tick 数 */
-    volatile uint32_t ldr_at_start;/* Flash 原始固件 Reset_Handler（用于恢复提示） */
+    volatile uint32_t cpu_khz;      /* 每 1ms tick 的 DWT 周期数 */
+    volatile uint32_t isr_min;
+    volatile uint32_t isr_max;
+    volatile uint32_t now_min[2];   /* [0]=cache off [1]=cache on */
+    volatile uint32_t now_avg[2];
+    volatile uint32_t yield_cycles[2];
+    volatile uint32_t notify_cycles[2];
+    volatile uint32_t timeout_cycles[2];
+    volatile uint32_t combined_cycles[2];
+    volatile uint32_t cache_ctrl[2];
+    volatile uint32_t ticks;
+    volatile uint32_t reads;
+    volatile uint32_t rollbacks;
+    volatile uint32_t max_back;
+    volatile uint32_t retries;
+    volatile uint32_t fallbacks;
+    volatile uint32_t ldr_at_start;
 } BenchResult;
 
 volatile BenchResult g_result __attribute__((section(".result"), used, aligned(4)));
 
 #define MAGIC_DONE 0x44575442u /* "DWTB" */
 
-/* 链接安全性：库中未使用的堆接口仅需符号存在 */
-void *malloc(size_t size);
-void free(void *ptr);
-void *malloc(size_t size) { (void)size; return 0; }
+/* ---------------- 堆（每任务私有栈来自堆） ---------------- */
+
+static uint8_t g_heap[64u * 1024u] __attribute__((aligned(8)));
+static size_t g_heap_used;
+
+void *malloc(size_t size)
+{
+    size = (size + 7u) & ~(size_t)7u;
+    if (size == 0u || g_heap_used + size > sizeof(g_heap)) {
+        return NULL;
+    }
+    void *p = &g_heap[g_heap_used];
+    g_heap_used += size;
+    return p;
+}
 void free(void *ptr) { (void)ptr; }
 
-/* ---------------- DWT & TIM2 ---------------- */
+/* ---------------- DWT / TIM2 ---------------- */
 
-static inline uint32_t dwt_now(void)
-{
-    return DWT->CYCCNT;
-}
+#define DWT_LAR (*(volatile uint32_t *)0xE0001FB0u)
+
+static inline uint32_t dwt_now(void) { return DWT->CYCCNT; }
+
+static void (*g_tick_irq)(void);
+static volatile uint32_t g_tick_n;
+static volatile uint32_t g_isr_min = 0xFFFFFFFFu;
+static volatile uint32_t g_isr_max;
+static volatile uint32_t g_tick_ts[4];
 
 void TIM2_IRQHandler(void);
 void HardFault_Handler(void);
 
-static void (*g_tick_irq)(void);
-static volatile uint32_t g_tick_ts[4];
-static volatile uint32_t g_tick_n;
-static volatile uint32_t g_isr_min = 0xFFFFFFFFu;
-static volatile uint32_t g_isr_max;
-
 static void timer_config(size_t reload, void (*irq)(void))
 {
     g_tick_irq = irq;
-
     RCC->APB1LENR |= RCC_APB1LENR_TIM2EN;
     (void)RCC->APB1LENR;
-
     TIM2->CR1 = 0;
     TIM2->PSC = 0;
     TIM2->ARR = (uint32_t)reload;
     TIM2->CNT = 0;
-    TIM2->EGR = TIM_EGR_UG; /* 立即装载 PSC/ARR */
+    TIM2->EGR = TIM_EGR_UG;
     TIM2->SR = 0;
     TIM2->DIER = TIM_DIER_UIE;
-    TIM2->CR1 = TIM_CR1_CEN; /* 递增计数 */
-
+    TIM2->CR1 = TIM_CR1_CEN;
     NVIC_ClearPendingIRQ(TIM2_IRQn);
     NVIC_EnableIRQ(TIM2_IRQn);
 }
@@ -91,12 +108,8 @@ void TIM2_IRQHandler(void)
             g_tick_irq();
         }
         uint32_t cost = dwt_now() - entry;
-        if (cost < g_isr_min) {
-            g_isr_min = cost;
-        }
-        if (cost > g_isr_max) {
-            g_isr_max = cost;
-        }
+        if (cost < g_isr_min) g_isr_min = cost;
+        if (cost > g_isr_max) g_isr_max = cost;
     }
 }
 
@@ -105,14 +118,13 @@ void HardFault_Handler(void)
     g_result.magic = 0x000FA017u;
     g_result.cfsr = SCB->CFSR;
     for (;;) {
-        __asm__ volatile("nop");
     }
 }
 
 static int dwt_init(void)
 {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->LAR = 0xC5ACCE55u; /* M7：解锁 DWT */
+    DWT_LAR = 0xC5ACCE55u;
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     return (DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0u;
@@ -126,115 +138,217 @@ static void bench_done(void)
     }
 }
 
-static void wait_ticks(uint32_t n)
+/* ---------------- 测试任务 ---------------- */
+
+#define YIELD_N 2000u
+
+static volatile uint32_t g_peer_stop;
+static AsyncSubject g_subject_notify;
+static AsyncSubject g_subject_combo;
+static AsyncWaitable g_wait_notify;
+static AsyncWaitable g_wait_timeout;
+static AsyncWaitable g_wait_combo;
+static AsyncWaitable g_wait_combo_delay;
+static AsyncSubject *const g_subjects_notify[1] = {&g_subject_notify};
+static AsyncSubject *const g_subjects_combo[1] = {&g_subject_combo};
+
+static bool cond_notify(size_t index, size_t user)
 {
-    uint32_t start = g_tick_n;
-    while ((uint32_t)(g_tick_n - start) < n) {
-    }
+    (void)user;
+    return index == 1u;
 }
 
-/* ---------------- 主流程 ---------------- */
+static bool cond_never(size_t index, size_t user)
+{
+    (void)user;
+    (void)index;
+    return false;
+}
+
+async(void, peer_yield, (void))
+{
+    while (!g_peer_stop) {
+        Async_Yield();
+    }
+}
+async_end
+
+async(void, notifier_once, (void))
+{
+    Async_Notify(&g_subject_notify);
+}
+async_end
+
+async(void, notifier_delayed, (void))
+{
+    Async_WaitFor(&g_wait_combo_delay, Async_Ms(1));
+    Async_Notify(&g_subject_combo);
+}
+async_end
+
+/* ---------------- 测量 ---------------- */
+
+static void measure_now_cycles(volatile uint32_t *out_min, volatile uint32_t *out_avg)
+{
+    uint32_t min = 0xFFFFFFFFu;
+    uint32_t sum = 0;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < 2000u; ++i) {
+        uint32_t c0 = dwt_now();
+        (void)Async_Now();
+        uint32_t d = dwt_now() - c0;
+        if (d < min) min = d;
+        sum += d;
+        ++n;
+    }
+    *out_min = min;
+    *out_avg = sum / n;
+}
+
+/* 两任务 ping-pong Yield：总周期 / (2*N) = 单次切换平均周期 */
+static uint32_t measure_yield(uint32_t *out_min)
+{
+    g_peer_stop = 0;
+    uint32_t c0 = dwt_now();
+    for (uint32_t i = 0; i < YIELD_N; ++i) {
+        Async_Yield();
+    }
+    uint32_t total = dwt_now() - c0;
+    g_peer_stop = 1;
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1)); /* 让 peer 退出 */
+    (void)out_min;
+    return total / (2u * YIELD_N);
+}
+
+static uint32_t measure_notify(void)
+{
+    if (Async_TaskCreate(notifier_once) != ASYNC_OK) {
+        return 0;
+    }
+    uint32_t c0 = dwt_now();
+    Async_Wait(&g_wait_notify);
+    uint32_t dt = dwt_now() - c0;
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    return dt;
+}
+
+static uint32_t measure_timeout(void)
+{
+    uint32_t c0 = dwt_now();
+    Async_WaitFor(&g_wait_timeout, Async_Ms(2));
+    return dwt_now() - c0;
+}
+
+static uint32_t measure_combined(void)
+{
+    if (Async_TaskCreate(notifier_delayed) != ASYNC_OK) {
+        return 0;
+    }
+    uint32_t c0 = dwt_now();
+    Async_WaitAt(&g_wait_combo, Async_Now() + Async_Ms(10));
+    uint32_t dt = dwt_now() - c0;
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    return dt;
+}
+
+static void measure_pass(uint32_t pass)
+{
+    measure_now_cycles(&g_result.now_min[pass], &g_result.now_avg[pass]);
+
+    g_result.yield_cycles[pass] = measure_yield(NULL);
+    g_result.notify_cycles[pass] = measure_notify();
+    g_result.timeout_cycles[pass] = measure_timeout();
+    g_result.combined_cycles[pass] = measure_combined();
+
+    g_result.cache_ctrl[pass] = SCB->CCR;
+
+    /* 时间戳单调性 + 竞争统计（每遍 5 万次） */
+    Async_TimeResetStats();
+    AsyncTime last = Async_Now();
+    for (uint32_t i = 0; i < 50000u; ++i) {
+        AsyncTime now = Async_Now();
+        if (now < last) {
+            ++g_result.rollbacks;
+            uint32_t back = (uint32_t)(last - now);
+            if (back > g_result.max_back) g_result.max_back = back;
+        }
+        last = now;
+        ++g_result.reads;
+    }
+    AsyncTimeStats st;
+    Async_TimeGetStats(&st);
+    g_result.retries += st.retries;
+    g_result.fallbacks += st.fallbacks;
+}
+
+/* ---------------- 主任务 ---------------- */
+
+async(void, bench_task, (void))
+{
+    /* 安装等待对象 */
+    AsyncSubject_Init(&g_subject_notify, NULL);
+    AsyncSubject_Init(&g_subject_combo, NULL);
+    (void)Async_WaitInstall(&g_wait_notify, cond_notify, 0, g_subjects_notify, 1);
+    (void)Async_WaitInstall(&g_wait_timeout, cond_never, 0, NULL, 0);
+    (void)Async_WaitInstall(&g_wait_combo, cond_notify, 0, g_subjects_combo, 1);
+    (void)Async_WaitInstall(&g_wait_combo_delay, cond_never, 0, NULL, 0);
+
+    /* Peer 任务用于切换测量 */
+    (void)Async_TaskCreate(peer_yield);
+
+    measure_pass(0); /* Cache off（复位默认） */
+
+    SCB_EnableICache();
+    SCB_EnableDCache();
+    __DSB();
+    __ISB();
+    measure_pass(1); /* Cache on */
+
+    g_result.ticks = g_tick_n;
+    g_result.isr_min = g_isr_min;
+    g_result.isr_max = g_isr_max;
+    SCB_CleanDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
+    __DSB();
+    g_result.magic = MAGIC_DONE;
+    SCB_CleanDCache_by_Addr((uint32_t *)&g_result, (int32_t)sizeof(g_result));
+    __DSB();
+    bench_done();
+}
+async_end
+
+static void entry(void)
+{
+    (void)Async_TaskCreate(bench_task);
+}
 
 int main(void)
 {
-    g_result.ldr_at_start = *(volatile uint32_t *)0x08000004u; /* 原始固件 Reset 向量 */
+    g_result.ldr_at_start = *(volatile uint32_t *)0x08000004u;
     g_result.cfsr = 0;
-
     if (!dwt_init()) {
         g_result.magic = 0x0BAD0001u;
         for (;;) {
         }
     }
 
-    /* 第一遍：假设 HSI 64MHz 配置 TIM2（1ms/tick），实测每 tick DWT 周期 */
+    /* 第一遍假设 HSI 64MHz：实测每 tick DWT 周期后再修正 */
     if (Async_SetTimebase(64000u, (volatile uint16_t *)&TIM2->CNT, timer_config, NULL) != ASYNC_OK) {
         g_result.magic = 0x0BAD0002u;
         for (;;) {
         }
     }
-    wait_ticks(4u);
-    uint32_t cycles_per_tick = g_tick_ts[2] - g_tick_ts[1];
-    if (cycles_per_tick == 0u) {
-        cycles_per_tick = 64000u;
+    while (g_tick_n < 3u) {
     }
-
-    /* 第二遍：用实测值修正计数频率（若 TIM2 时钟与 CPU 不同，tick 实际周期不同，
-     * 这里仅用于时间戳小数域换算；DWT 周期数如实上报）。 */
-    if (Async_SetTimebase((size_t)cycles_per_tick, (volatile uint16_t *)&TIM2->CNT, timer_config, NULL) != ASYNC_OK) {
+    uint32_t cycles_per_tick = g_tick_ts[2] - g_tick_ts[1];
+    if (cycles_per_tick == 0u) cycles_per_tick = 64000u;
+    if (Async_SetTimebase((size_t)cycles_per_tick, (volatile uint16_t *)&TIM2->CNT,
+                          timer_config, NULL) != ASYNC_OK) {
         g_result.magic = 0x0BAD0003u;
         for (;;) {
         }
     }
+    g_result.cpu_khz = cycles_per_tick;
 
-    /* 1) Async_Now 周期开销 */
-    uint32_t min = 0xFFFFFFFFu;
-    uint32_t sum = 0;
-    uint32_t n = 0;
-    uint32_t start_ticks = g_tick_n;
-    while ((uint32_t)(g_tick_n - start_ticks) < 50u) { /* ~50ms 采样 */
-        uint32_t c0 = dwt_now();
-        AsyncTime t = Async_Now();
-        uint32_t c1 = dwt_now();
-        uint32_t d = c1 - c0;
-        if (d < min) {
-            min = d;
-        }
-        sum += d;
-        ++n;
-        if ((uint32_t)t == 0xFFFFFFFFu) { /* 防止优化掉 */
-            g_result.magic = 0x0BAD0004u;
-        }
-    }
-    g_result.now_min = min;
-    g_result.now_avg = n ? (sum / n) : 0u;
-    g_result.isr_min = g_isr_min;
-    g_result.isr_max = g_isr_max;
-    g_result.cpu_khz_est = cycles_per_tick;
-
-    /* 2) 三域竞争：持续读取 ~2s，统计回退 */
-    Async_TimeResetStats();
-    AsyncTime last = Async_Now();
-    uint32_t reads = 0;
-    uint32_t rollbacks = 0;
-    uint32_t max_back = 0;
-    start_ticks = g_tick_n;
-    while ((uint32_t)(g_tick_n - start_ticks) < 2000u) {
-        AsyncTime now = Async_Now();
-        if (now < last) {
-            ++rollbacks;
-            uint32_t back = (uint32_t)(last - now);
-            if (back > max_back) {
-                max_back = back;
-            }
-        }
-        last = now;
-        ++reads;
-    }
-    /* 高频补测（~0.5s） */
-    start_ticks = g_tick_n;
-    while ((uint32_t)(g_tick_n - start_ticks) < 500u) {
-        AsyncTime now = Async_Now();
-        if (now < last) {
-            ++rollbacks;
-            uint32_t back = (uint32_t)(last - now);
-            if (back > max_back) {
-                max_back = back;
-            }
-        }
-        last = now;
-        ++reads;
-    }
-
-    AsyncTimeStats stats;
-    Async_TimeGetStats(&stats);
-    g_result.reads = reads;
-    g_result.rollbacks = rollbacks;
-    g_result.max_back = max_back;
-    g_result.retries = stats.retries;
-    g_result.fallbacks = stats.fallbacks;
-    g_result.ticks = g_tick_n;
-    g_result.magic = MAGIC_DONE;
-
-    /* GDB 在此处下断点读取结果 */
+    Async_Start(entry);
     bench_done();
 }

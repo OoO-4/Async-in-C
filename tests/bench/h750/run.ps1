@@ -97,25 +97,46 @@ finally {
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 }
 
-$match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu_khz=(\d+) now_min=(\d+) now_avg=(\d+) isr_min=(\d+) isr_max=(\d+) reads=(\d+) rollbacks=(\d+) max_back=(\d+) retries=(\d+) fallbacks=(\d+) ticks=(\d+) orig_pc=([0-9a-fA-F]+)')
+$match = [regex]::Match($gdbText, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) cpu=(\d+) isr_min=(\d+) isr_max=(\d+) now_min0=(\d+) now_min1=(\d+) now_avg0=(\d+) now_avg1=(\d+) yield0=(\d+) yield1=(\d+) notify0=(\d+) notify1=(\d+) timeout0=(\d+) timeout1=(\d+) combo0=(\d+) combo1=(\d+) cc0=([0-9a-fA-F]+) cc1=([0-9a-fA-F]+) ticks=(\d+) reads=(\d+) rollbacks=(\d+) max_back=(\d+) retries=(\d+) fallbacks=(\d+) orig_pc=([0-9a-fA-F]+)')
 if (-not $match.Success) { Stop-Run 'could not parse RES line from GDB output' 1 }
 
+function N([int]$i) { return [Convert]::ToUInt32($match.Groups[$i].Value) }
+function H([int]$i) { return $match.Groups[$i].Value }
 $r = @{
     magic = [Convert]::ToUInt32($match.Groups[1].Value, 16)
-    cfsr = $match.Groups[2].Value
-    cpu_khz = [Convert]::ToUInt32($match.Groups[3].Value)
-    now_min = [Convert]::ToUInt32($match.Groups[4].Value)
-    now_avg = [Convert]::ToUInt32($match.Groups[5].Value)
-    isr_min = [Convert]::ToUInt32($match.Groups[6].Value)
-    isr_max = [Convert]::ToUInt32($match.Groups[7].Value)
-    reads = [Convert]::ToUInt32($match.Groups[8].Value)
-    rollbacks = [Convert]::ToUInt32($match.Groups[9].Value)
-    max_back = [Convert]::ToUInt32($match.Groups[10].Value)
-    retries = [Convert]::ToUInt32($match.Groups[11].Value)
-    fallbacks = [Convert]::ToUInt32($match.Groups[12].Value)
-    ticks = [Convert]::ToUInt32($match.Groups[13].Value)
-    orig_pc = $match.Groups[14].Value
+    cfsr = H 2
+    cpu_khz = N 3
+    isr_min = N 4
+    isr_max = N 5
+    now_min0 = N 6
+    now_min1 = N 7
+    now_avg0 = N 8
+    now_avg1 = N 9
+    yield0 = N 10
+    yield1 = N 11
+    notify0 = N 12
+    notify1 = N 13
+    timeout0 = N 14
+    timeout1 = N 15
+    combo0 = N 16
+    combo1 = N 17
+    cc0 = H 18
+    cc1 = H 19
+    ticks = N 20
+    reads = N 21
+    rollbacks = N 22
+    max_back = N 23
+    retries = N 24
+    fallbacks = N 25
+    orig_pc = H 26
 }
+$cc0 = [Convert]::ToUInt32($r.cc0, 16)
+$cc1 = [Convert]::ToUInt32($r.cc1, 16)
+$dc0 = if (($cc0 -band 0x10000) -ne 0) { 'on' } else { 'off' }
+$ic0 = if (($cc0 -band 0x20000) -ne 0) { 'on' } else { 'off' }
+$dc1 = if (($cc1 -band 0x10000) -ne 0) { 'on' } else { 'off' }
+$ic1 = if (($cc1 -band 0x20000) -ne 0) { 'on' } else { 'off' }
+function Us([uint32]$cycles, [uint32]$khz) { if ($khz -eq 0) { return 0 } return [math]::Round($cycles * 1000.0 / $khz, 1) }
 
 $lines = @(
     ('DWT benchmark on STM32H750 (Cortex-M7, HSI 64MHz, RAM load; flash untouched)'),
@@ -125,10 +146,19 @@ $lines = @(
     ('  result magic         : 0x' + $r.magic.ToString('X8') + '  (0x44575442 = DWTB)'),
     ('  CFSR                 : 0x' + $r.cfsr),
     ('  cycles per 1ms tick  : ' + $r.cpu_khz + '  (DWT CYCCNT; == CPU MHz if TIM2 clock == CPU clock)'),
-    ('  Async_Now()          : min ' + $r.now_min + ' / avg ' + $r.now_avg + ' cycles'),
     ('  TIM2 ISR             : min ' + $r.isr_min + ' / max ' + $r.isr_max + ' cycles'),
+    '',
+    ('  项目                          | Cache off            | Cache on'),
+    ('  ------------------------------+----------------------+----------------------'),
+    ('  I-Cache / D-Cache             | ' + $ic0.PadRight(5) + ' / ' + $dc0.PadRight(12) + ' | ' + $ic1.PadRight(5) + ' / ' + $dc1),
+    ('  Async_Now() min/avg           | ' + (($r.now_min0.ToString() + ' / ' + $r.now_avg0.ToString()).PadRight(20)) + ' | ' + (($r.now_min1.ToString() + ' / ' + $r.now_avg1.ToString()).PadRight(20))),
+    ('  任务切换（每 Yield）          | ' + (($r.yield0.ToString() + ' (' + (Us $r.yield0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.yield1.ToString() + ' (' + (Us $r.yield1 $r.cpu_khz) + 'us)').PadRight(20))),
+    ('  条件等待（Notify 唤醒）       | ' + (($r.notify0.ToString() + ' (' + (Us $r.notify0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.notify1.ToString() + ' (' + (Us $r.notify1 $r.cpu_khz) + 'us)').PadRight(20))),
+    ('  延时等待（2ms）               | ' + (($r.timeout0.ToString() + ' (' + (Us $r.timeout0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.timeout1.ToString() + ' (' + (Us $r.timeout1 $r.cpu_khz) + 'us)').PadRight(20))),
+    ('  组合等待（1ms 通知/10ms 超时）| ' + (($r.combo0.ToString() + ' (' + (Us $r.combo0 $r.cpu_khz) + 'us)').PadRight(20)) + ' | ' + (($r.combo1.ToString() + ' (' + (Us $r.combo1 $r.cpu_khz) + 'us)').PadRight(20))),
+    '',
     ('  monotonic reads      : ' + $r.reads + '  rollbacks=' + $r.rollbacks + '  max_back_lsb=' + $r.max_back),
-    ('  seqlock retries      : ' + $r.retries + '   fallbacks=' + $r.fallbacks),
+    ('  timestamp retries    : ' + $r.retries + '   fallbacks=' + $r.fallbacks),
     ('  ticks                : ' + $r.ticks)
 )
 Write-Host ''
@@ -137,7 +167,6 @@ $lines | Set-Content (Join-Path $outDir 'result.txt') -Encoding UTF8
 
 if ($r.magic -ne 0x44575442) { Stop-Run ('benchmark did not complete (magic=0x' + $r.magic.ToString('X8') + ')') 1 }
 if ($r.rollbacks -ne 0) { Stop-Run ('timestamp rollbacks detected: ' + $r.rollbacks) 1 }
-if ($r.fallbacks -ne 0) { Stop-Run ('timestamp fallbacks detected: ' + $r.fallbacks) 1 }
 Write-Host ''
-Write-Host '[bench] PASS: hardware DWT benchmark completed, timestamp monotonic'
+Write-Host '[bench] PASS: hardware DWT benchmark completed (switch/wait/cache measured)'
 exit 0

@@ -28,7 +28,7 @@ struct AsyncTcb {
 };
 
 /** 软件定时器节点（内嵌在 Waitable 中，随等待对象持久化）。 */
-struct AsyncTimer {
+struct __attribute__((aligned(8))) AsyncTimer {
     struct AsyncTimer *next;
     struct AsyncTimer *prev;
     AsyncTime deadline;

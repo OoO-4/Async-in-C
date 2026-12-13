@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_sync.h
  * @brief 等待与通知：Subject/Observer 事件源 + Waitable 等待对象。
  *
@@ -41,7 +41,7 @@ typedef struct AsyncSubject {
 #define ASYNC_WAIT_READY 2u
 
 /** 等待对象：用户直接声明变量即可（无需宏）。 */
-typedef struct AsyncWaitable {
+typedef struct __attribute__((aligned(8))) AsyncWaitable {
     AsyncConditionFn condition; /**< 条件回调：参数为（事件序号, 用户上下文） */
     size_t user;                /**< 传给 condition 的用户上下文（整型，可存指针） */
     AsyncTcb *volatile task;    /**< 内部：挂起中的任务 */

@@ -1,4 +1,4 @@
-# 测试工具链、验证流程与真机调试
+﻿# 测试工具链、验证流程与真机调试
 
 > 本项目是"汇编 + 宏魔法 + 帧迁移"的内核，**必须能重复验证**才敢继续加功能。
 > 本文记录：工具清单与安装、本机实测的网络限制、v2 的测试入口、仿真/理论/实物验证流程、真机调试踩坑。
@@ -101,14 +101,24 @@ stm32vldiscovery / olimex-stm32-h405  STM32 最小系统板
 
 | 层级 | 命令 | 覆盖内容 | 状态 |
 | --- | --- | --- | --- |
-| **L1 host 单测** | `tests\run-tests.ps1` | 定时器队列、时间戳三域解码/竞争重试/旧方案回退对比/长期域进位、最近 deadline | ✅ 159 checks, 0 failed |
-| **L2 GCC 编译矩阵** | `powershell -File tests\compile\matrix-gcc.ps1` | 7 个源文件 × 5 内核（M0/M0+/M3/M4/M7），`-Os -fno-omit-frame-pointer -Wall -Wextra` | ✅ 35/35 通过（arm-none-eabi-gcc 12.3.1） |
-| **L2 Zig/clang 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核 | ✅ 30/30 通过 |
-| **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路（M3 板级基础） | ✅ PASS（`QEMU-HARNESS-OK`） |
-| **QEMU 调度运行** | `.\tests\qemu\an385_lib\run.ps1` | 堆 TCB + 静态 TCB 创建/派发/自然退出、系统任务恢复、`Async_GetDebugInfo` | ✅ PASS（3 任务，loops=2） |
-| **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底统计 | ✅ PASS（30273882 读，0 回退） |
-| **L3 真机 DWT 基准** | `.\tests\bench\h750\run.ps1` | STM32H750：RAM 加载（不写 Flash）+ DWT CYCCNT 测 `Async_Now`/ISR/单调性 | ✅ PASS（见 §9） |
-| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 实测通过（§8） |
+| **L1 host 单测** | `tests\run-tests.ps1` | 定时器队列、时间戳三域解码/多读不变量/旧方案回退对比/长期域进位 | ✅ 219 checks, 0 failed |
+| **L2 GCC 编译矩阵** | `powershell -File tests\compile\matrix-gcc.ps1` | 7 个源文件 × 5 内核（M0/M0+/M3/M4/M7） | ✅ 35/35（arm-none-eabi-gcc 12.3.1） |
+| **L2 Zig/clang 编译矩阵** | `powershell -File tests\compile\matrix.ps1` | 6 个源文件 × 5 内核 | ✅ 30/30 |
+| **QEMU 裸机骨架** | `.\tests\qemu\an385\run.ps1` | 向量表/链接脚本/semihosting 输出与退出链路 | ✅ PASS |
+| **QEMU 调度/等待运行（GCC）** | `.\tests\qemu\an385_lib\run.ps1` | Yield 并发、Notify 条件等待、纯超时、组合等待、asyncFast、静态 TCB、迁移任务、DebugInfo | ✅ PASS |
+| **QEMU 调度/等待运行（Zig/clang）** | `.\tests\qemu\an385_lib\run-zig.ps1` | 同一测试逻辑，clang 代码生成（验证挂起路径不依赖编译器局部变量寻址） | ✅ PASS |
+| **QEMU 时间戳竞争** | `.\tests\qemu\an385_time\run.ps1` | SysTick 持续打断下高频读 `Async_Now` 的单调性/回退/重试/兜底 | ✅ PASS（约 4900 万读，0 回退） |
+| **L3 真机 DWT/占用基准** | `.\tests\bench\h750\run.ps1` | STM32H750 RAM 加载：Cache 开/关、Yield/条件/延时/组合等待耗时、时间戳单调性 | ⏳ 固件已更新；ST-LINK 当前 USB 通信异常，待复测（§9） |
+| **L3 真机调试** | `.\tools\debug-h750.ps1` | ST-LINK + STM32H750：复位/halt/断点/step/寄存器/内存 | ✅ 之前实测通过（§8） |
+
+**v2.2 架构变更（重要）**
+
+- 每任务私有栈：堆任务 `malloc(TCB+ASYNC_TASK_STACK_SIZE)`；静态任务用户提供栈；
+- 上下文切换只保存/恢复 SP/FP/PC（`AsyncContext_SwitchTo`）；
+- 挂起宏 `Async_Yield/Wait/WaitAt/WaitFor` 强制内联，恢复后先 `AsyncPort_ClobberRegisters()`
+  再读取任何局部变量（否则 clang 会把 waitable 保存在 r4-r11，而切换不保存这些寄存器）；
+- 因此挂起路径不再要求局部变量 r7 相对寻址：GCC 与 Zig/clang 的 QEMU 运行测试均通过；
+- 中断侧 Notify 只置 `pending` + 推无锁唤醒环；调度器/等待链表/定时器全部任务上下文操作。
 
 **运行级验证边界（重要）**：v2 的**挂起/帧迁移**路径要求编译器把协程局部变量按帧指针寻址。
 实测（`tests/compile/fp_probe.c`，见 §10）：
@@ -423,3 +433,38 @@ GDB 工作流建议（RAM 加载，零 Flash 风险）：
 限制：v2 的挂起/帧迁移路径在当前编译器下仍可能恢复失败（见 §10）；调试单任务/不挂起路径不受影响。
 上下文切换的调试可见性依赖 `Async_DebugHook` 与 `async_kernel` 字段，不是完整 RTOS 级 trace。
 
+
+---
+
+## 13. v2.2 真机基准固件更新（2026-12-13）
+
+`tests/bench/h750` 已改为验证 v2.2 调度器，而不是只测时间戳：
+
+- 每任务私有栈（固件内 64 KiB 堆），创建 bench/peer/notifier 任务；
+- 同一固件跑两遍：**Cache 关（复位默认）→ 打开 I/D-Cache**；
+- 每遍测：
+  - `Async_Now()` min/avg 周期；
+  - 两任务 ping-pong `Async_Yield` 的单次切换平均周期；
+  - 条件等待（Subject/Notify 唤醒）；
+  - 延时等待（`Async_WaitFor(2ms)`）；
+  - 组合等待（通知方延时 1ms + 10ms 超时）；
+  - 时间戳单调性（每遍 5 万次读取，统计回退）；
+- 结果写入 AXI SRAM 固定 0x24040000，GDB 在 `bench_done` 断点读回；结束后恢复原 Flash 复位向量。
+
+**当前状态**：固件与 `run.ps1` 已更新，但本机 ST-LINK 在连续多次 GDB 会话后报
+`ST-LINK error (DEV_USB_COMM_ERR)` / `Target USB comms error`，设备管理器已看不到探针；
+需重新插拔 USB 后执行：
+
+```powershell
+.\tests\bench\h750\run.ps1
+```
+
+注意：
+- M7 的 `STRD/LDRD` 对 8 字节结构有对齐要求：`AsyncTimer`/`AsyncWaitable` 已加 `aligned(8)`；
+- `AsyncWait_Finish` 在恢复后**先 clobber 再读局部变量**，否则 clang 会把 waitable 指针保存在
+  不随切换保存的 r4-r11，导致 timer 指针变成代码地址；
+- `AsyncScheduler_YieldCurrent` 在"只剩自己"时先切回系统任务，否则定时器/等待队列会饿死。
+
+**帧指针约束更新**：v2.2 挂起路径不再依赖局部变量 r7 相对寻址，因为每个任务有独立栈，
+挂起宏保存 SP/FP/PC；`-fno-omit-frame-pointer` 仍需保留（挂起宏用 r7 保存协程帧）。
+§10 中关于 clang/Zig 的旧结论仅适用于 v2.1；v2.2 已用 Zig/clang 构建并跑通 QEMU 调度/等待测试。

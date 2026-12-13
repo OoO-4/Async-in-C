@@ -26,7 +26,7 @@ AsyncTcb *AsyncScheduler_Current(void);
 AsyncReg AsyncScheduler_StackBase(void);
 
 /** @brief 阻塞当前任务并切换到下一个上下文（不返回）。 */
-void AsyncScheduler_BlockCurrent(void) __attribute__((noreturn));
+void AsyncScheduler_BlockCurrent(void);
 
 /** @brief 让出当前任务（不返回；恢复后从宏内标签继续）。 */
 void AsyncScheduler_YieldCurrent(void);
@@ -88,8 +88,9 @@ void AsyncWait_Finish(AsyncWaitable *waitable);
                 (void *)(1 + (uintptr_t) && ASYNC_MACRO_CAT(async_wait_resume_, id));\
             AsyncScheduler_BlockCurrent();                                           \
             ASYNC_MACRO_CAT(async_wait_resume_, id):                                 \
-            AsyncWait_Finish(ASYNC_MACRO_CAT(async_w_, id));                         \
+            /* 必须在读取任何局部变量前让编译器重新加载寄存器 */                     \
             AsyncPort_ClobberRegisters();                                            \
+            AsyncWait_Finish(ASYNC_MACRO_CAT(async_w_, id));                         \
         }                                                                            \
     } while (0)
 

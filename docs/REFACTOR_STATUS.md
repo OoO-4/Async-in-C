@@ -170,3 +170,35 @@ powershell -File tests\compile\matrix.ps1
 **待完成**
 - [ ] v2.1：每协程独立栈 + 切换保存/恢复 SP，以运行级验证 Async_Wait/Yield 挂起-恢复（当前 QEMU 调度测试只覆盖不挂起任务）
 - [ ] `examples/STM32H750VBTX` 迁移到 v2；CI 接入；legacy 清理；v2 合入 main
+
+## 2026-12-13 17:20–18:05（v2.2：私有栈、挂起宏、无锁同步、双编译器运行验证）
+
+**已完成**
+- [x] **架构调整**：v1 共享栈在多任务同时挂起时会被覆盖（实测），改为**每任务私有栈**：
+      堆任务 `malloc(TCB + ASYNC_TASK_STACK_SIZE)`，静态任务由用户提供栈；
+      上下文切换只保存/恢复 SP/FP/PC，不再做栈帧迁移/拷贝。
+- [x] **挂起点强制内联**：`Async_Yield/Wait/WaitAt/WaitFor` 为 `async_inline.h` 宏，
+      `__COUNTER__` 唯一标签 + frame 为零 goto 锚点；恢复后**先 clobber 寄存器再读局部变量**
+      （修复 clang 把 waitable 保存在 r4-r11 导致指针变成代码地址的问题）。
+- [x] **无中断/无原子调度与同步**：ISR Notify 只置 pending + 推无锁唤醒环；
+      等待链表/定时器/运行队列全部任务上下文；唯一可运行任务 Yield 时先回系统任务，避免定时器饿死。
+- [x] **每任务私有栈 API**：`Async_TaskCreateStatic(storage, stack, bytes, fn)`；`ASYNC_TASK_STACK_SIZE`。
+- [x] **时间戳**：无关中断三域多读 + 无分支记录函数；边界退化最新 tick 起点，不回退。
+- [x] **QEMU 全路径运行测试 PASS**：Yield 并发、Notify 条件等待、纯超时、组合等待、
+      asyncFast、静态 TCB、迁移任务、DebugInfo；GCC 与 Zig/clang 两种构建均 PASS。
+- [x] **文档**：README/README.en 重写为 v2.2；TOOLS 增加双编译器/QEMU 结果、v2.2 真机基准说明。
+- [x] **真机基准固件更新**：Cache 开/关、Yield/条件/延时/组合等待 DWT 测量、时间戳单调性；
+      结果块扩展；run.ps1 解析更新。
+
+**验证结果**
+- host：219 checks, 0 failed
+- GCC 矩阵：35/35；Zig/clang 矩阵：30/30
+- QEMU an385_lib（GCC）：PASS；QEMU an385_lib（Zig/clang）：PASS
+- QEMU an385_time：约 4900 万读取，0 回退
+- 真机 DWT：固件已更新，但本机 ST-LINK 出现 `DEV_USB_COMM_ERR`（USB 探针消失），待重新插拔后复测
+
+**待完成**
+- [ ] 重新插拔 ST-LINK 后跑真机 Cache 开/关、四类非业务耗时、RAM/ROM 占用
+- [ ] 引入 FreeRTOS-Kernel（已获取 commit f388a5c）做同逻辑对比
+- [ ] examples 迁移到 v2（当前 STM32H750 示例仍 v1）
+- [ ] 文档补真实 DWT/占用数据；CI；legacy 清理

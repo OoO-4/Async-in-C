@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_internal.h
  * @brief 内核内部定义与接口（不随应用公开；测试代码可包含以单测纯逻辑）。
  *
@@ -108,7 +108,7 @@ AsyncTcb *AsyncScheduler_Current(void);
 
 void AsyncScheduler_RunLoop(void) __attribute__((noreturn));
 void AsyncScheduler_YieldCurrent(void);
-void AsyncScheduler_BlockCurrent(void) __attribute__((noreturn));
+void AsyncScheduler_BlockCurrent(void);
 void AsyncScheduler_TaskExit(void) __attribute__((noreturn));
 AsyncTcb *AsyncScheduler_NextRunnable(void);
 AsyncTcb *AsyncScheduler_PickNext(void);
