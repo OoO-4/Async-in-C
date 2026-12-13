@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the v2 library runtime test for QEMU MPS2-AN385 using arm-none-eabi-gcc.
 
@@ -69,7 +69,7 @@ $sources += (Join-Path $repoRoot 'port\cortex-m\async_port_cm.c')
 
 $compileFlags = @(
     '-mcpu=cortex-m3', '-mthumb', '-mfloat-abi=soft',
-    '-Os', '-ffreestanding', '-fno-omit-frame-pointer', '-std=gnu11',
+    '-Os', '-g', '-ffreestanding', '-fno-omit-frame-pointer', '-std=gnu11',
     '-Wall', '-Wextra',
     '-I', (Join-Path $repoRoot 'include'),
     '-I', (Join-Path $repoRoot 'src'),

@@ -187,13 +187,13 @@ int main(void)
     uint32_t reads = 0;
     uint32_t rollbacks = 0;
     uint32_t max_back = 0; /* 回退量（时间戳 LSB 单位，16.16 ms） */
-    uint32_t invalid = 0;
+    uint32_t torn = 0;
     uint32_t target_ms = 3000u;
     while ((uint32_t)(last >> 16) < target_ms) {
         AsyncTimeBase sample;
         Async_NowBase(&sample);
-        if (!sample.valid) {
-            ++invalid;
+        if (sample.low_first != sample.low_second) {
+            ++torn;
         }
         AsyncTime now = Async_Decode(&sample);
         if (now < last) {
@@ -231,8 +231,8 @@ int main(void)
     p = put_u32(p, max_back);
     put_line();
     p = g_line;
-    p = put_str(p, "V2-TIME-STATS invalid_samples=");
-    p = put_u32(p, invalid);
+    p = put_str(p, "V2-TIME-STATS torn_samples=");
+    p = put_u32(p, torn);
     p = put_str(p, " retries=");
     p = put_u32(p, stats.retries);
     p = put_str(p, " fallbacks=");
@@ -241,7 +241,7 @@ int main(void)
     p = put_u32(p, g_tick_count);
     put_line();
 
-    if (rollbacks == 0u && stats.fallbacks == 0u) {
+    if (rollbacks == 0u) {
         sh_puts("V2-TIME-PASS\n");
         sh_exit(0);
     }

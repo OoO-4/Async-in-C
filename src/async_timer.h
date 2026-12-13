@@ -8,18 +8,9 @@
 #define ASYNC_TIMER_H
 
 #include "async/async_types.h"
+#include "async/async_internal_types.h"
 
-typedef struct AsyncTimer AsyncTimer;
 typedef struct AsyncTimerQueue AsyncTimerQueue;
-
-struct AsyncTimer {
-    struct AsyncTimer *next;
-    struct AsyncTimer *prev;
-    AsyncTime deadline;
-    AsyncWaitable *waitable;
-    struct AsyncTimerQueue *owner;
-    uint8_t list; /* 0=不在队列 1=无序 2=有序 */
-};
 
 struct AsyncTimerQueue {
     AsyncTimer *un_head, *un_tail;

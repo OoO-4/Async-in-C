@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_coroutine.h
  * @brief 任务定义宏与协程控制。
  *
@@ -51,9 +51,6 @@ void Async_CoroutineExit(AsyncCoroutineScope *scope);
 /** 内部：栈帧协程进入/退出（由 asyncFast 宏调用）。 */
 void Async_CoroutineEnterFast(AsyncCoroutineScope *scope);
 void Async_CoroutineExitFast(AsyncCoroutineScope *scope);
-
-/** @brief 主动让出 CPU：只保存/恢复 FP、PC（O(1)，不分配、不拷贝）。 */
-void Async_Yield(void);
 
 /** @brief 带帧迁移的让出：可在普通函数中调用，但会生成堆帧（有开销）。 */
 void Async_YieldMigrate(void);

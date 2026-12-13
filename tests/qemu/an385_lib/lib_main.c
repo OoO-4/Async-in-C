@@ -1,16 +1,19 @@
 ﻿/**
  * @file lib_main.c
- * @brief v2 调度器基础运行测试（QEMU MPS2-AN385，arm-none-eabi-gcc）。
+ * @brief v2 库运行级测试（QEMU MPS2-AN385，arm-none-eabi-gcc）。
  *
- * 覆盖（不依赖协程挂起/帧迁移，验证调度器基本机制）：
- *  1. Async_Start + 堆 TCB 任务创建
- *  2. 就绪队列 / 运行队列：多个任务依次被调度执行
- *  3. 任务自然返回 -> AsyncScheduler_TaskExit -> 从运行队列摘除
- *  4. 静态 TCB（Async_TaskCreateStatic）
- *  5. Async_GetDebugInfo 调试快照
+ * 覆盖：
+ *  1. 调度器启动、堆/静态 TCB 创建、任务自然退出
+ *  2. async 堆帧协程内的 Async_Yield（挂起/恢复）
+ *  3. 条件等待 + Notify（条件回调整型 index）
+ *  4. 纯超时等待（条件恒假）
+ *  5. 组合等待（条件 + 超时）
+ *  6. asyncFast 栈帧协程
+ *  7. 多次等待后的帧迁移任务
+ *  8. Async_GetDebugInfo / 时间戳诊断
  *
- * 说明：协程挂起/等待路径依赖"每任务独立栈"（见 README 已知限制），
- * 本测试只验证调度器启动/派发/退出等基本运行行为。
+ * 说明：挂起点通过 async_inline.h 强制内联，保存的是协程函数自身的 FP/PC；
+ * 本测试使用 SysTick 1ms tick 驱动延迟等待。
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -20,14 +23,18 @@
 
 /* ---------------- 最小运行时 ---------------- */
 
-#define HEAP_SIZE (8u * 1024u)
+#define HEAP_SIZE (32u * 1024u)
 static uint8_t g_heap[HEAP_SIZE] __attribute__((aligned(8)));
 static size_t g_heap_used;
+static size_t g_last_alloc;
+static size_t g_failed_alloc;
 
 void *malloc(size_t size)
 {
     size = (size + 7u) & ~(size_t)7u;
+    g_last_alloc = size;
     if (size == 0u || g_heap_used + size > HEAP_SIZE) {
+        g_failed_alloc = size;
         return NULL;
     }
     void *p = &g_heap[g_heap_used];
@@ -45,9 +52,55 @@ void *memset(void *dst, int c, size_t n)
     return dst;
 }
 
-/* ---------------- 输出 ---------------- */
+/* ---------------- 硬件 ---------------- */
 
-static char g_line[96];
+typedef struct {
+    volatile uint32_t CTRL, LOAD, VAL, CALIB;
+} SysTick_Type;
+#define SYSTICK ((SysTick_Type *)0xE000E010u)
+#define SCB_CFSR (*(volatile uint32_t *)0xE000ED28u)
+#define SCB_HFSR (*(volatile uint32_t *)0xE000ED2Cu)
+
+static void (*g_tick_irq)(void);
+static volatile uint32_t g_tick_count;
+
+void SysTick_Handler(void)
+{
+    ++g_tick_count;
+    if (g_tick_irq) {
+        g_tick_irq();
+    }
+}
+
+void HardFault_Handler(void)
+{
+    char line[64];
+    char *p = line;
+    const char *s = "V2-SIM-FAULT CFSR=";
+    while (*s) {
+        *p++ = *s++;
+    }
+    uint32_t v = SCB_CFSR;
+    for (int i = 28; i >= 0; i -= 4) {
+        *p++ = "0123456789ABCDEF"[(v >> (unsigned)i) & 0xFu];
+    }
+    *p++ = '\n';
+    *p = '\0';
+    sh_puts(line);
+    sh_exit(2);
+}
+
+static void timer_config(size_t reload, void (*irq)(void))
+{
+    g_tick_irq = irq;
+    SYSTICK->LOAD = (uint32_t)reload;
+    SYSTICK->VAL = 0;
+    SYSTICK->CTRL = 7u;
+}
+
+/* ---------------- 输出/断言 ---------------- */
+
+static char g_line[112];
 static int g_failures;
 
 static char *put_str(char *p, const char *s)
@@ -102,116 +155,205 @@ static void check(int cond, const char *name, uint32_t detail)
     }
 }
 
-/* ---------------- 硬件 ---------------- */
+static volatile uint32_t g_loop_dbg;
 
-#define SCB_CFSR (*(volatile uint32_t *)0xE000ED28u)
-#define SCB_HFSR (*(volatile uint32_t *)0xE000ED2Cu)
-
-/* SysTick 1ms：调度器空闲时 WFI 由 tick 唤醒，系统任务才能回到循环 */
-typedef struct {
-    volatile uint32_t CTRL, LOAD, VAL, CALIB;
-} SysTick_Type;
-#define SYSTICK ((SysTick_Type *)0xE000E010u)
-
-static void (*g_tick_irq)(void);
-
-void SysTick_Handler(void)
-{
-    if (g_tick_irq) {
-        g_tick_irq();
-    }
-}
-
-
-void HardFault_Handler(void)
+void Async_PanicHook(AsyncStatus reason)
 {
     char *p = g_line;
-    sh_puts("V2-SIM-FAULT\n");
-    p = put_str(p, "  CFSR=");
-    p = put_u32(p, SCB_CFSR);
-    p = put_str(p, " HFSR=");
-    p = put_u32(p, SCB_HFSR);
+    p = put_str(p, "V2-SIM-PANIC reason=");
+    p = put_u32(p, (uint32_t)reason);
+    p = put_str(p, " used=");
+    p = put_u32(p, (uint32_t)g_heap_used);
+    p = put_str(p, " req=");
+    p = put_u32(p, (uint32_t)g_failed_alloc);
+    p = put_str(p, " last=");
+    p = put_u32(p, (uint32_t)g_last_alloc);
     print_line();
-    sh_exit(2);
+    sh_exit(4);
 }
-
-/* SysTick 1ms：调度器空闲时 WFI 由 tick 唤醒，系统任务才能回到循环 */
-static void timer_config(size_t reload, void (*irq)(void))
+void Async_LoopHook(void)
 {
-    g_tick_irq = irq;
-    SYSTICK->LOAD = (uint32_t)reload;
-    SYSTICK->VAL = 0;
-    SYSTICK->CTRL = 7u;
+    if (g_loop_dbg < 8u) {
+        AsyncDebugInfo info;
+        Async_GetDebugInfo(&info);
+        char *p = g_line;
+        p = put_str(p, "V2-DBG loop tick=");
+        p = put_u32(p, info.tick_ms);
+        p = put_str(p, " timers=");
+        p = put_u32(p, info.timer_count);
+        p = put_str(p, " run=");
+        p = put_u32(p, info.run_count);
+        p = put_str(p, " wake=");
+        p = put_u32(p, info.ready_count);
+        print_line();
+        ++g_loop_dbg;
+    }
 }
-
 /* ---------------- 测试任务 ---------------- */
 
-static volatile uint32_t g_task_a_done;
-static volatile uint32_t g_task_b_done;
-static volatile uint32_t g_static_done;
-static volatile uint32_t g_loop_passes;
-static uint16_t g_dummy_counter;
+static volatile uint32_t g_a_loops;
+static volatile uint32_t g_b_loops;
+static volatile uint32_t g_fast_runs;
+static volatile uint32_t g_static_runs;
+static volatile uint32_t g_mig_steps;
+static volatile uint32_t g_notify_hits;
+static volatile uint32_t g_notifier_started;
 
-static void task_a(void)
+static AsyncSubject g_subject;
+static AsyncWaitable g_wait_notify;
+static AsyncWaitable g_wait_timeout;
+static AsyncWaitable g_wait_migrate;
+static int32_t g_last_index;
+
+static bool cond_integer(size_t index, size_t user)
 {
-    ++g_task_a_done;
-    sh_puts("V2-SIM-OK   task_a ran\n");
+    (void)user;
+    g_last_index = (int32_t)index;
+    return index == 1u;
 }
 
-static void task_b(void)
+static bool cond_never(size_t index, size_t user)
 {
-    ++g_task_b_done;
-    sh_puts("V2-SIM-OK   task_b ran\n");
+    (void)user;
+    g_last_index = (int32_t)index;
+    return false;
 }
+
+async(void, task_a, (void))
+{
+    for (uint32_t i = 0; i < 30u; ++i) {
+        ++g_a_loops;
+        Async_Yield();
+    }
+}
+async_end
+
+async(void, task_b, (void))
+{
+    for (uint32_t i = 0; i < 30u; ++i) {
+        ++g_b_loops;
+        Async_Yield();
+    }
+}
+async_end
+
+asyncFast(void, task_fast, (void))
+{
+    ++g_fast_runs;
+}
+async_end
+
+async(void, task_notifier, (void))
+{
+    g_notifier_started = 1u;
+    for (uint32_t i = 0; i < 5u; ++i) {
+        Async_Yield();
+    }
+    ++g_notify_hits;
+    Async_Notify(&g_subject);
+    for (;;) {
+        Async_Yield();
+    }
+}
+async_end
+
+async(void, task_migrate, (void))
+{
+    for (uint32_t i = 0; i < 3u; ++i) {
+        Async_WaitFor(&g_wait_migrate, Async_Ms(1));
+        ++g_mig_steps;
+    }
+}
+async_end
 
 static void task_static(void)
 {
-    ++g_static_done;
-    sh_puts("V2-SIM-OK   task_static ran\n");
+    ++g_static_runs;
 }
 
+static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
+
+async(void, runner, (void))
+{
+    AsyncTime t0;
+    AsyncTime dt;
+    AsyncStatus st;
+
+    /* 1) 两个堆帧协程并发 Yield */
+    check(Async_TaskCreate(task_a) == ASYNC_OK, "create task_a", 1);
+    check(Async_TaskCreate(task_b) == ASYNC_OK, "create task_b", 1);
+    st = Async_WaitInstall(&g_wait_timeout, cond_never, 0, NULL, 0);
+    check(st == ASYNC_OK, "install timeout wait", (uint32_t)st);
+    t0 = Async_Now();
+    Async_WaitFor(&g_wait_timeout, Async_Ms(3));
+    dt = Async_Now() - t0;
+    check(dt >= Async_Ms(3), "waitfor elapsed(ms)", (uint32_t)(dt >> 16));
+    check(g_a_loops > 0 && g_b_loops > 0, "yield concurrency", g_a_loops + g_b_loops);
+
+    /* 2) Subject/Notify + 整型 index 条件语义 */
+    AsyncSubject_Init(&g_subject, 0);
+    st = Async_WaitInstall(&g_wait_notify, cond_integer, 0x1234u, g_subject_list, 1);
+    check(st == ASYNC_OK, "install notify wait", (uint32_t)st);
+    check(Async_TaskCreate(task_notifier) == ASYNC_OK, "create notifier", 1);
+    g_last_index = -1;
+    Async_WaitAt(&g_wait_notify, Async_Now() + Async_Ms(50));
+    check(g_notify_hits == 1, "notify executed", g_notify_hits);
+    check(g_last_index == 1, "condition index==1", (uint32_t)g_last_index);
+
+    /* 3) 纯超时路径 */
+    Async_WaitUninstall(&g_wait_timeout);
+    st = Async_WaitInstall(&g_wait_timeout, cond_never, 0, NULL, 0);
+    check(st == ASYNC_OK, "reinstall timeout wait", (uint32_t)st);
+    g_last_index = -1;
+    t0 = Async_Now();
+    Async_WaitFor(&g_wait_timeout, Async_Ms(2));
+    dt = Async_Now() - t0;
+    check(dt >= Async_Ms(2), "timeout elapsed(ms)", (uint32_t)(dt >> 16));
+    check(g_last_index == 0, "timeout only pre-check", (uint32_t)g_last_index);
+
+    /* 4) A/B 任务应已结束 */
+    Async_WaitFor(&g_wait_timeout, Async_Ms(5));
+    check(g_a_loops == 30 && g_b_loops == 30, "tasks finished", g_a_loops + g_b_loops);
+
+    /* 5) 栈帧协程 */
+    check(Async_TaskCreate(task_fast) == ASYNC_OK, "create fast task", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    check(g_fast_runs == 1, "asyncFast ran", g_fast_runs);
+
+    /* 6) 静态 TCB 任务 */
+    check(Async_TaskCreateStatic(&g_static_storage, task_static) == ASYNC_OK, "create static", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    check(g_static_runs == 1, "static TCB ran", g_static_runs);
+
+    /* 7) 多次超时等待（帧迁移） */
+    check(Async_TaskCreate(task_migrate) == ASYNC_OK, "create migrate task", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(10));
+    check(g_mig_steps == 3, "migration task steps", g_mig_steps);
+
+    AsyncDebugInfo info;
+    Async_GetDebugInfo(&info);
+    check(info.started && info.running, "debug info", info.run_count);
+
+    char *p = g_line;
+    p = put_str(p, g_failures ? "V2-SIM-FAILURES " : "V2-SIM-PASS failures=");
+    p = put_u32(p, (uint32_t)g_failures);
+    p = put_str(p, " loops=");
+    p = put_u32(p, g_a_loops + g_b_loops);
+    print_line();
+    sh_exit(g_failures ? 1 : 0);
+}
+async_end
 
 static void entry(void)
 {
-    check(Async_TaskCreate(task_a) == ASYNC_OK, "create task_a", 1);
-    check(Async_TaskCreate(task_b) == ASYNC_OK, "create task_b", 1);
-    check(Async_TaskCreateStatic(&g_static_storage, task_static) == ASYNC_OK, "create static", 1);
-}
-
-/* 调度循环钩子：所有任务结束后打印结果并退出 */
-void Async_LoopHook(void)
-{
-    ++g_loop_passes;
-    AsyncDebugInfo info;
-    Async_GetDebugInfo(&info);
-
-    if (g_task_a_done && g_task_b_done && g_static_done) {
-        check(info.started, "scheduler started", info.started);
-        check(info.running != NULL, "running set", 1);
-        check(info.run_count == 0, "all tasks exited", info.run_count);
-        check(info.ready_count == 0, "ready empty", info.ready_count);
-        check(info.timer_count == 0, "no timers", info.timer_count);
-
-        char *p = g_line;
-        p = put_str(p, g_failures ? "V2-SIM-FAILURES " : "V2-SIM-PASS failures=");
-        p = put_u32(p, (uint32_t)g_failures);
-        p = put_str(p, " loops=");
-        p = put_u32(p, g_loop_passes);
-        print_line();
-        sh_exit(g_failures ? 1 : 0);
-    }
-
-    if (g_loop_passes > 100000u) {
-        check(0, "tasks did not run", g_loop_passes);
-        sh_exit(1);
-    }
+    (void)Async_TaskCreate(runner);
 }
 
 int main(void)
 {
     sh_puts("V2-SIM-START\n");
-    if (Async_SetTimebase(25000u, &g_dummy_counter, timer_config, NULL) != ASYNC_OK) {
+    if (Async_SetTimebase(25000u, (volatile uint16_t *)&g_tick_count, timer_config, NULL) != ASYNC_OK) {
         sh_puts("V2-SIM-FAIL timebase\n");
         sh_exit(3);
     }

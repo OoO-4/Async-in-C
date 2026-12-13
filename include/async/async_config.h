@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file async_config.h
  * @brief 编译期配置。所有可调项集中于此，避免散落在实现里。
  */
@@ -29,6 +29,11 @@
 /** 目标平台选择：由构建系统定义，port 层据此选择实现。 */
 #ifndef ASYNC_PORT_CORTEX_M
 #define ASYNC_PORT_CORTEX_M 1
+#endif
+
+/* async 堆帧下方预留的调用栈余量（字节）：协程运行在私有堆栈上 */
+#ifndef ASYNC_ASYNC_STACK_MARGIN
+#define ASYNC_ASYNC_STACK_MARGIN 132u
 #endif
 
 #endif /* ASYNC_CONFIG_H */

@@ -1,20 +1,16 @@
 /**
  * @file async_sync.c
- * @brief 等待与通知实现：Subject/Observer + Waitable 状态机（中断安全）。
+ * @brief 等待与通知：Subject/Observer + Waitable；中断侧只置软件标志/推唤醒环。
  *
- * 状态机：IDLE(0) -安装-> IDLE -等待-> WAITING(1) -通知/超时-> READY(2) -恢复-> IDLE
- * 所有状态转换与队列操作都在短临界区内完成，条件回调在通知者上下文执行。
+ * 不使用关中断或硬件原子指令：
+ * - Notify 在中断上下文：对条件成立的等待对象置 pending 并 PushWakeFromIsr；
+ *   若唤醒环满，scheduler 之后扫描等待链表兜底；
+ * - Notify 在任务上下文：直接校验收唤醒（任务上下文可安全操作链表/定时器）；
+ * - 等待链表、超时节点、状态清理全部在任务上下文完成。
  */
 #include "async/async.h"
 #include "async_internal.h"
 #include "async_timer.h"
-
-#define ASYNC_WAIT_IDLE 0u
-#define ASYNC_WAIT_WAITING 1u
-#define ASYNC_WAIT_READY 2u
-
-/* 调度器内部：唤醒一个等待对象（在临界区内调用）。 */
-void Async_SchedulerWake(AsyncWaitable *waitable);
 
 static AsyncWaitable *AsyncWaitable_FromObserver(AsyncObserver *observer)
 {
@@ -57,23 +53,40 @@ static void AsyncObserver_Unlink(AsyncObserver *observer)
     observer->owner = NULL;
 }
 
+static void AsyncWaitable_NotifyOne(AsyncWaitable *waitable, size_t index, bool in_isr,
+                                    size_t *matched)
+{
+    if (waitable->condition(index, waitable->user)) {
+        ++*matched;
+        if (in_isr) {
+            if (waitable->state == ASYNC_WAIT_WAITING && waitable->task) {
+                waitable->pending = 1u;
+                AsyncPort_CompilerBarrier();
+                (void)AsyncScheduler_PushWakeFromIsr(waitable, waitable->epoch);
+            }
+        } else {
+            AsyncScheduler_WakeWaitable(waitable, waitable->epoch);
+        }
+    }
+}
+
 void Async_Notify(AsyncSubject *subject)
 {
     if (!subject) {
         return;
     }
+    bool in_isr = AsyncPort_InInterruptInline();
+    size_t matched = 0;
     for (AsyncObserver *obs = subject->head; obs;) {
-        AsyncObserver *next = obs->next; /* 回调可能改变链表，先取后继 */
+        AsyncObserver *next = obs->next; /* 条件回调可能改变链表，先取后继 */
         AsyncWaitable *waitable = AsyncWaitable_FromObserver(obs);
         if (waitable && waitable->condition) {
-            /* index = 该观察者在 waitable 中的绑定序号（1 起） */
             size_t index = (size_t)(obs - waitable->observers) + 1u;
-            if (waitable->condition(index, waitable->user)) {
-                Async_SchedulerWake(waitable);
-            }
+            AsyncWaitable_NotifyOne(waitable, index, in_isr, &matched);
         }
         obs = next;
     }
+    (void)matched;
 }
 
 AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn condition, size_t user,
@@ -85,7 +98,7 @@ AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn conditio
     if (count && !subjects) {
         return ASYNC_ERR_PARAM;
     }
-    if (AsyncPort_InInterrupt()) {
+    if (AsyncPort_InInterruptInline()) {
         return ASYNC_ERR_CONTEXT;
     }
     Async_WaitUninstall(waitable);
@@ -95,6 +108,12 @@ AsyncStatus Async_WaitInstall(AsyncWaitable *waitable, AsyncConditionFn conditio
     waitable->timer = NULL;
     waitable->state = ASYNC_WAIT_IDLE;
     waitable->count = (uint8_t)count;
+    waitable->pending = 0u;
+    waitable->wait_next = waitable->wait_prev = NULL;
+    waitable->timer_node.next = waitable->timer_node.prev = NULL;
+    waitable->timer_node.waitable = NULL;
+    waitable->timer_node.owner = NULL;
+    waitable->timer_node.list = 0;
     for (size_t i = 0; i < count; ++i) {
         AsyncObserver_Link(waitable, &waitable->observers[i], subjects[i]);
     }
@@ -106,75 +125,64 @@ void Async_WaitUninstall(AsyncWaitable *waitable)
     if (!waitable) {
         return;
     }
-    AsyncIrqState irq = AsyncPort_IrqSave();
     for (size_t i = 0; i < waitable->count; ++i) {
         AsyncObserver_Unlink(&waitable->observers[i]);
     }
     waitable->count = 0;
-    AsyncPort_IrqRestore(irq);
+    waitable->task = NULL;
+    waitable->state = ASYNC_WAIT_IDLE;
+    waitable->pending = 0u;
 }
 
-/* 等待核心：挂起直到被通知或超时。deadline 为 NULL 表示只等事件。 */
-static void AsyncWait_Block(AsyncWaitable *waitable, const AsyncTime *deadline)
+/* ---------------- 内联挂起点的任务上下文辅助 ---------------- */
+
+void AsyncWait_Prepare(AsyncWaitable *waitable, bool timed, AsyncTime deadline)
 {
-    AsyncTcb *self = async_kernel.running;
-    AsyncTimer timer;
-    for (;;) {
-        AsyncIrqState irq = AsyncPort_IrqSave();
-        if (waitable->condition(0, waitable->user)) {
-            AsyncPort_IrqRestore(irq);
-            return;
-        }
-        waitable->task = self;
-        waitable->state = ASYNC_WAIT_WAITING;
-        if (deadline) {
-            timer.deadline = *deadline;
-            timer.waitable = waitable;
-            timer.next = timer.prev = NULL;
-            timer.owner = NULL;
-            timer.list = 0;
-            AsyncTimerQueue_Insert(async_kernel.timers, &timer);
-            waitable->timer = &timer;
-        }
-        AsyncPort_IrqRestore(irq);
+    waitable->timer = NULL;
+    if (timed) {
+        AsyncTimer *timer = &waitable->timer_node;
+        timer->next = timer->prev = NULL;
+        timer->deadline = deadline;
+        timer->waitable = waitable;
+        timer->owner = async_kernel.timers;
+        timer->list = 0;
+        AsyncTimerQueue_Insert(async_kernel.timers, timer);
+        waitable->timer = timer;
+    }
 
-        ASYNC_SUSPEND();
+    /* 任务上下文：挂在全局等待链表上，供唤醒环溢出时兜底扫描 */
+    if (!waitable->wait_prev && async_kernel.wait_head != waitable) {
+        waitable->wait_prev = NULL;
+        waitable->wait_next = async_kernel.wait_head;
+        if (async_kernel.wait_head) {
+            async_kernel.wait_head->wait_prev = waitable;
+        }
+        async_kernel.wait_head = waitable;
+    }
+}
 
-        AsyncIrqState irq2 = AsyncPort_IrqSave();
-        if (waitable->timer) {
+void AsyncWait_Finish(AsyncWaitable *waitable)
+{
+    if (!waitable) {
+        return;
+    }
+    if (waitable->timer) {
+        if (waitable->timer->list) {
             AsyncTimerQueue_Remove(waitable->timer);
-            waitable->timer = NULL;
         }
-        waitable->task = NULL;
-        waitable->state = ASYNC_WAIT_IDLE;
-        AsyncPort_IrqRestore(irq2);
-        return; /* 事件或超时都会回到用户代码，由用户条件/时间自行判断 */
+        waitable->timer->waitable = NULL;
+        waitable->timer = NULL;
     }
-}
-
-void Async_Wait(AsyncWaitable *waitable)
-{
-    if (!waitable || !waitable->condition) {
-        Async_Panic(ASYNC_ERR_PARAM);
+    if (waitable->wait_prev) {
+        waitable->wait_prev->wait_next = waitable->wait_next;
+    } else if (async_kernel.wait_head == waitable) {
+        async_kernel.wait_head = waitable->wait_next;
     }
-    if (AsyncPort_InInterrupt()) {
-        Async_Panic(ASYNC_ERR_CONTEXT);
+    if (waitable->wait_next) {
+        waitable->wait_next->wait_prev = waitable->wait_prev;
     }
-    AsyncWait_Block(waitable, NULL);
-}
-
-void Async_WaitAt(AsyncWaitable *waitable, AsyncTime deadline)
-{
-    if (!waitable || !waitable->condition) {
-        Async_Panic(ASYNC_ERR_PARAM);
-    }
-    if (AsyncPort_InInterrupt()) {
-        Async_Panic(ASYNC_ERR_CONTEXT);
-    }
-    AsyncWait_Block(waitable, &deadline);
-}
-
-void Async_WaitFor(AsyncWaitable *waitable, AsyncTime duration)
-{
-    Async_WaitAt(waitable, Async_Now() + duration);
+    waitable->wait_next = waitable->wait_prev = NULL;
+    waitable->task = NULL;
+    waitable->state = ASYNC_WAIT_IDLE;
+    waitable->pending = 0u;
 }

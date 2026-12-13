@@ -1,35 +1,87 @@
 /**
  * @file async_time.c
- * @brief 系统时钟：seqlock 保护的三域时间戳（长期域 / 软件高速域 / 硬件域）。
+ * @brief 系统时钟：三域多读、无锁、无回退（不使用关中断/硬件原子指令）。
  *
- * 时间戳 = 软件 64 位毫秒时钟（bit[16:63]）+ 硬件计数器小数（bit[0:15]）。
- * tick 中断更新软件时钟时递增序号：读者在序号前后一致且为偶数时才认为三域来自
- * 同一 tick 世代，否则重试；重试耗尽则标记 invalid 并退化为仅软件域，绝不混代。
+ * tick 写侧（中断）按"先高后低"更新软件时钟，低字低 2 位嵌入高字低 2 位作撕裂标记：
+ *   current[1] = next[1];  compiler_barrier();  current[0] = next[0];
+ *   next += 1ms; next[0] = (next[0] & ~0xFFFF) | (next[1] & 3);
+ *
+ * 读侧（任务/中断）固定顺序：
+ *   low_first; counter; low_second; high
+ * 两次低字相同 => 窗口内无 tick，用硬件计数得到精确小数；
+ * 不同 => 读到 tick 边界，退化为最新 tick 起点（误差 <1ms，但不会回退）。
  */
 #include "async/async_time.h"
 #include "async/async_port.h"
 #include "async_internal.h"
 
-#define ASYNC_TIME_MAX_RETRIES 8u
-#define ASYNC_FRAC_MASK 0xFFFFu
+#define ASYNC_TIME_MAX_RETRIES 4u
+#define ASYNC_TIME_LOW_MASK 0xFFFF0000u
+#define ASYNC_TIME_FRAC_MAX 0xFFFFu
 
-AsyncTime AsyncTime_DecodeSample(const AsyncTimeBase *sample, size_t cycle, bool *valid)
+/* 无分支记录：固定 4 次读，顺序即协议的一部分。 */
+void Async_NowBase(AsyncTimeBase *sample)
 {
-    AsyncTime value = ((AsyncTime)sample->high << 32) | (AsyncTime)sample->low;
-    value &= ~(AsyncTime)ASYNC_FRAC_MASK;
+    const volatile uint32_t *stamp = (const volatile uint32_t *)&async_kernel.current_time;
 
-    bool ok = sample->valid;
-    if (ok) {
+    sample->low_first = stamp[0];
+    AsyncPort_CompilerBarrier();
+    sample->counter = *async_kernel.timer_cnt;
+    AsyncPort_CompilerBarrier();
+    sample->low_second = stamp[0];
+    AsyncPort_CompilerBarrier();
+    sample->high = stamp[1];
+}
+
+AsyncTime AsyncTime_DecodeSample(const AsyncTimeBase *sample, size_t cycle, bool *stable)
+{
+    /* 高字可能已跨 64 位进位：用低字内嵌的高字低 2 位回退到同一代 */
+    uint32_t high = sample->high - ((sample->high - sample->low_second) & 0x3u);
+    AsyncTime base = ((AsyncTime)high << 32)
+                   | (AsyncTime)(sample->low_second & ASYNC_TIME_LOW_MASK);
+
+    bool same_generation = (sample->low_first == sample->low_second);
+    AsyncTime value;
+    if (same_generation) {
         uint32_t frac = (uint32_t)(((uint64_t)sample->counter * (uint64_t)cycle) >> 15);
-        if (frac > ASYNC_FRAC_MASK) {
-            /* 计数器越界（配置错误/tick 内计数超过量程）：钳位，避免进位污染毫秒域 */
-            frac = ASYNC_FRAC_MASK;
+        if (frac > ASYNC_TIME_FRAC_MAX) {
+            /* 计数器越界（配置错误）时钳位，禁止进位污染毫秒域 */
+            frac = ASYNC_TIME_FRAC_MAX;
         }
-        value |= frac;
+        value = base | (AsyncTime)frac;
+    } else {
+        /* 跨 tick：返回最新 tick 起点。它 >= 本次读取之前的任何时间戳，
+         * 且 <= 当前真实时间，因此单调且只会产生 <1ms 的下界误差。 */
+        value = base;
     }
-    if (valid) {
-        *valid = ok;
+    if (stable) {
+        *stable = same_generation;
     }
+    return value;
+}
+
+AsyncTime Async_Decode(AsyncTimeBase *sample)
+{
+    return AsyncTime_DecodeSample(sample, async_kernel.timer_cycle, NULL);
+}
+
+AsyncTime Async_Now(void)
+{
+    AsyncTimeBase sample;
+    AsyncTime value = 0;
+
+    for (uint32_t attempt = 0; attempt < ASYNC_TIME_MAX_RETRIES; ++attempt) {
+        Async_NowBase(&sample);
+        bool stable = false;
+        value = AsyncTime_DecodeSample(&sample, async_kernel.timer_cycle, &stable);
+        if (stable) {
+            return value;
+        }
+        ++async_kernel.time_retries;
+    }
+
+    /* 重试仍跨 tick：返回最后一次采样的安全下界（最新 tick 起点，不含小数） */
+    ++async_kernel.time_fallbacks;
     return value;
 }
 
@@ -51,73 +103,12 @@ AsyncStatus Async_SetTimebase(size_t counter_khz, volatile uint16_t *counter,
     async_kernel.timer_cycle = (size_t)((uint32_t)(1u << 31) / counter_khz);
     async_kernel.timer_cnt = counter;
     async_kernel.timer_cleanup = cleanup;
-    async_kernel.time_seq = 0;
+    async_kernel.current_time = 0;
+    async_kernel.next_time = 0;
     async_kernel.time_retries = 0;
     async_kernel.time_fallbacks = 0;
     config(counter_khz - 1, AsyncTime_TickHandler);
     return ASYNC_OK;
-}
-
-void Async_NowBase(AsyncTimeBase *sample)
-{
-    const volatile uint32_t *seq = &async_kernel.time_seq;
-    const volatile uint32_t *stamp = (const volatile uint32_t *)&async_kernel.current_time;
-
-    for (uint32_t attempt = 0; attempt < ASYNC_TIME_MAX_RETRIES; ++attempt) {
-        uint32_t s1 = *seq;
-        if (s1 & 1u) {
-            ++async_kernel.time_retries;
-            continue;
-        }
-        sample->seq_before = s1;
-        sample->low = stamp[0];
-        sample->high = stamp[1];
-        AsyncPort_Barrier();
-        sample->counter = *async_kernel.timer_cnt;
-        AsyncPort_Barrier();
-        sample->seq_after = *seq;
-        if (sample->seq_before == sample->seq_after && (sample->seq_after & 1u) == 0u) {
-            sample->valid = true;
-            return;
-        }
-        ++async_kernel.time_retries;
-    }
-
-    /* 兜底：重试耗尽。任务上下文中可用短临界区取到一致三域（tick 被屏蔽），
-     * 保持单调；中断上下文中无法保证，退化为纯软件域并计数供调试。 */
-    if (!AsyncPort_InInterrupt()) {
-        AsyncIrqState irq = AsyncPort_IrqSave();
-        sample->seq_before = async_kernel.time_seq;
-        sample->low = stamp[0];
-        sample->high = stamp[1];
-        sample->counter = *async_kernel.timer_cnt;
-        sample->seq_after = async_kernel.time_seq;
-        AsyncPort_IrqRestore(irq);
-        if (sample->seq_before == sample->seq_after && (sample->seq_before & 1u) == 0u) {
-            sample->valid = true;
-            ++async_kernel.time_fallbacks;
-            return;
-        }
-    }
-    sample->seq_before = *seq;
-    sample->low = stamp[0];
-    sample->high = stamp[1];
-    sample->counter = 0;
-    sample->seq_after = *seq;
-    sample->valid = false;
-    ++async_kernel.time_fallbacks;
-}
-
-AsyncTime Async_Decode(AsyncTimeBase *sample)
-{
-    return AsyncTime_DecodeSample(sample, async_kernel.timer_cycle, NULL);
-}
-
-AsyncTime Async_Now(void)
-{
-    AsyncTimeBase sample;
-    Async_NowBase(&sample);
-    return Async_Decode(&sample);
 }
 
 void Async_TimeGetStats(AsyncTimeStats *stats)
@@ -135,14 +126,16 @@ void Async_TimeResetStats(void)
     async_kernel.time_fallbacks = 0;
 }
 
-/* tick 中断：seqlock 写侧（奇数→更新软件时钟→偶数） */
+/* tick 中断：无锁写侧（先高后低，低字低 2 位携带高字标记） */
 void AsyncTime_TickHandler(void)
 {
-    volatile uint32_t *seq = &async_kernel.time_seq;
-    uint32_t s = *seq;
-    *seq = s + 1u;
-    AsyncPort_Barrier();
-    async_kernel.current_time += (AsyncTime)1 << ASYNC_TIME_FRAC_BITS;
-    AsyncPort_Barrier();
-    *seq = s + 2u;
+    volatile uint32_t *curr = (volatile uint32_t *)&async_kernel.current_time;
+    volatile uint32_t *next = (volatile uint32_t *)&async_kernel.next_time;
+
+    curr[1] = next[1];
+    AsyncPort_CompilerBarrier();
+    curr[0] = next[0];
+
+    async_kernel.next_time += (AsyncTime)1 << ASYNC_TIME_FRAC_BITS;
+    next[0] = (next[0] & ~(uint32_t)0xFFFFu) | (next[1] & 0x3u);
 }

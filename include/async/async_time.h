@@ -1,22 +1,23 @@
 /**
  * @file async_time.h
- * @brief 系统时钟：64 位 16.16 定点毫秒，基于一个 16 位硬件计数器。
+ * @brief 系统时钟：64 位 16.16 定点毫秒，三域多读、无锁、无回退。
  *
- * 时间戳由三段拼接，更新频率不同，容易被并发打断：
- * - **长期域 bit[32:64]**：软件 64 位时钟的高 32 位，约每 65.5 s 变化一次；
- * - **软件高速域 bit[16:31]**：软件时钟的低 16 位整数毫秒，每 1 ms tick 变化；
- * - **硬件域 bit[0:15]**：tick 内硬件计数器给出的小数毫秒（分辨率取决于硬件频率）。
+ * 时间戳由三段拼接，更新频率不同：
+ * - **长期域 bit[32:64]**：软件 64 位时钟高 32 位，约 65.5 s 进位一次；
+ * - **软件高速域 bit[16:31]**：低 16 位整数毫秒，每 1 ms tick +1；
+ * - **硬件域 bit[0:15]**：tick 内硬件计数器给出小数毫秒。
  *
- * 三个域由不同时刻的写/读更新，混用会产生"竞争回退"（时间倒退最多约 1 ms）。
- * 实现用 seqlock 保证：读到的时间戳一定来自同一 tick 世代，正常路径严格单调不减；
- * 重试耗尽时标记 `valid=false` 并退化为仅软件域（不会给出混代值）。
+ * 读取**不使用关中断、不使用 LDREX/STREX**：tick 中断按"先高后低"写软件时钟，
+ * 低 32 位低 2 位嵌入高字低 2 位作为撕裂标记；读侧固定顺序多读（低、计数、低、高），
+ * 只用编译器屏障。解码保证**单调不减**：
+ * - 两次低字相同：用硬件小数得到精确时间；
+ * - 不同（读到 tick 边界）：退化为最新 tick 起点，误差 < 1 ms，绝不回退。
  *
- * 使用步骤：
- * 1. 应用提供定时器配置回调（设置自动重装值并注册 tick 中断处理函数）；
- * 2. 调度启动前调用 Async_SetTimebase() 注册计数器与配置回调；
- * 3. 任务/中断通过 Async_Now() 读取当前时间。
+ * 高确定性应用可分离使用：
+ * 1. `Async_TimeRecord(&sample)`：**无分支、无循环**的记录函数（固定 4 次读）；
+ * 2. 稍后再调用 `Async_TimeDecodeSample()` 解码（可含分支，开销不影响记录时刻）。
  *
- * 时间单位宏：Async_Ms()、Async_Us() 用于把毫秒/微秒写成内核时间戳。
+ * 正常时间获取用 `Async_Now()`（内部边界重读以提高精度，重试耗尽时返回安全下界）。
  */
 #ifndef ASYNC_TIME_H
 #define ASYNC_TIME_H
@@ -27,10 +28,10 @@
 /** 定时器配置回调：reload 为自动重装值，irq 为需要挂到定时器中断里的处理函数。 */
 typedef void (*AsyncTimebaseConfigFn)(size_t reload, void (*irq)(void));
 
-/** 时间戳读取诊断计数（调试友好：可判断是否出现竞争重试/兜底）。 */
+/** 时间戳读取诊断计数（调试友好：可判断是否出现边界重读/退化）。 */
 typedef struct {
-    uint32_t retries;   /**< seqlock 重试次数（正常应远小于读取次数） */
-    uint32_t fallbacks; /**< 重试耗尽、退化为无硬件小数的次数（应接近 0） */
+    uint32_t retries;   /**< 边界重读次数（正常远小于读取次数） */
+    uint32_t fallbacks; /**< 重试耗尽后返回"最新 tick 起点"的次数（误差 <1ms，不回退） */
 } AsyncTimeStats;
 
 /**
@@ -44,24 +45,34 @@ typedef struct {
 AsyncStatus Async_SetTimebase(size_t counter_khz, volatile uint16_t *counter,
                               AsyncTimebaseConfigFn config, void (*cleanup)(void));
 
-/** @brief 读取当前绝对时间（任务/中断均可；正常路径严格单调不减）。 */
+/** @brief 读取当前绝对时间（任务/中断均可；单调不减，边界误差 <1ms）。 */
 AsyncTime Async_Now(void);
 
-/** @brief 采样时间基准（seqlock 重试；任务/中断均可）。 */
+/**
+ * @brief 无分支记录时间基准原始采样（固定 4 次读，无循环/条件）。
+ *
+ * 只记录，不解码；记录顺序保证 `Async_TimeDecodeSample` 可在之后任意时刻解码。
+ */
 void Async_NowBase(AsyncTimeBase *sample);
 
-/** @brief 解码 Async_NowBase 采样；同一次采样可反复解码。 */
+/** @brief `Async_NowBase` 的语义别名（无分支记录函数）。 */
+static inline void Async_TimeRecord(AsyncTimeBase *sample)
+{
+    Async_NowBase(sample);
+}
+
+/** @brief 解码 `Async_NowBase`/`Async_TimeRecord` 的采样；同一次采样可反复解码。 */
 AsyncTime Async_Decode(AsyncTimeBase *sample);
 
 /**
- * @brief 低层解码（供诊断/单元测试）：由采样与计数器分频系数合成时间戳。
- * @param sample 采样（valid=false 时仅返回软件域）
+ * @brief 低层解码（供诊断/单元测试/应用高确定性路径）。
+ * @param sample 采样
  * @param cycle  (1<<31)/counter_khz
- * @param valid  输出本次解码是否为有效三域合成（可为 NULL）
+ * @param stable 输出：false 表示采样跨 tick，结果退化为最新 tick 起点（不含小数）
  */
-AsyncTime AsyncTime_DecodeSample(const AsyncTimeBase *sample, size_t cycle, bool *valid);
+AsyncTime AsyncTime_DecodeSample(const AsyncTimeBase *sample, size_t cycle, bool *stable);
 
-/** @brief 读取/清零时间戳竞争诊断计数（调试用）。 */
+/** @brief 读取/清零时间戳读取诊断计数（调试用）。 */
 void Async_TimeGetStats(AsyncTimeStats *stats);
 void Async_TimeResetStats(void);
 

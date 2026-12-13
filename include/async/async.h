@@ -40,5 +40,6 @@
 #include "async_task.h"
 #include "async_coroutine.h"
 #include "async_sync.h"
+#include "async_inline.h"
 
 #endif /* ASYNC_ASYNC_H */

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file test_main.c
  * @brief 主机单元测试：软件定时器队列、时间戳解码、睡眠决策。
  *
@@ -101,149 +101,157 @@ static void test_timer_mixed_expire(void)
     CHECK(q.ord_head == &c);
 }
 
-/* ---------------- 时间戳解码 / 三域竞争 ---------------- */
+/* ---------------- 时间戳解码 / 三域多读 ---------------- */
 
 static const size_t g_cycle60 = (size_t)((uint32_t)(1u << 31) / 60000u);
 
-static AsyncTimeBase make_sample(uint32_t seq, AsyncTime base, uint16_t counter, bool valid)
+/* 把 16.16 时间值编码成 tick ISR 写出的 64 位软件时钟表示：
+ * 低字低 2 位嵌入高字低 2 位（撕裂标记），其余为 0。 */
+static void encode_clock(AsyncTime base, uint32_t *low, uint32_t *high)
+{
+    uint32_t h = (uint32_t)(base >> 32);
+    uint32_t l = (uint32_t)base;
+    *high = h;
+    *low = (l & 0xFFFF0000u) | (h & 0x3u);
+}
+
+/* 构造一次采样：low_first 与 low_second 相同=同代（精确），不同=跨 tick（安全下界）。 */
+static AsyncTimeBase make_sample(AsyncTime low_base, AsyncTime high_base, uint16_t counter)
 {
     AsyncTimeBase s;
-    memset(&s, 0, sizeof(s));
-    s.seq_before = seq;
-    s.seq_after = seq;
-    s.low = (uint32_t)(base & 0xFFFFFFFFu);
-    s.high = (uint32_t)(base >> 32);
+    uint32_t low = 0;
+    uint32_t high = 0;
+    encode_clock(low_base, &low, &high);
+    (void)high;
+    s.low_first = low;
+    s.low_second = low;
+    encode_clock(high_base, &s.low_second, &s.high);
     s.counter = counter;
-    s.valid = valid;
     return s;
 }
 
-/* 模拟读者：与 Async_NowBase 相同的重试策略，用于验证"跨 tick 竞争不产生回退" */
-static AsyncTime simulate_reader(const AsyncTimeBase *script, size_t script_len, size_t *cursor,
-                                 size_t cycle, int *invalid_seen)
+static AsyncTimeBase make_stable_sample(AsyncTime base, uint16_t counter)
 {
-    for (unsigned attempt = 0; attempt < 8u; ++attempt) {
-        if (*cursor >= script_len) {
-            break;
-        }
-        AsyncTimeBase s = script[(*cursor)++];
-        bool valid = false;
-        AsyncTime t = AsyncTime_DecodeSample(&s, cycle, &valid);
-        if (valid) {
-            return t;
-        }
-        ++*invalid_seen;
-    }
-    return 0;
+    return make_sample(base, base, counter);
 }
 
 static void test_time_decode_stable(void)
 {
-    TEST("time: stable three-domain decode is monotonic");
+    TEST("time: stable multi-read decode is precise and monotonic");
     AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
     AsyncTime prev = 0;
     for (uint16_t counter = 0; counter < 60000u; counter = (uint16_t)(counter + 1000u)) {
-        AsyncTimeBase s = make_sample(2, base, counter, true);
-        bool valid = false;
-        AsyncTime t = AsyncTime_DecodeSample(&s, g_cycle60, &valid);
-        CHECK(valid);
+        AsyncTimeBase s = make_stable_sample(base, counter);
+        bool stable = false;
+        AsyncTime t = AsyncTime_DecodeSample(&s, g_cycle60, &stable);
+        AsyncTime expected = base + (AsyncTime)(((uint64_t)counter * g_cycle60) >> 15);
+        CHECK(stable);
+        CHECK(t == expected);
         CHECK(t >= prev);
         prev = t;
     }
-    /* 下一个 tick：软件域 +1ms，硬件域从 0 重新开始，仍必须 >= 上一 tick 的最大值 */
-    AsyncTimeBase next_tick = make_sample(4, base + ((AsyncTime)1 << 16), 0, true);
-    bool valid = false;
-    AsyncTime t_next = AsyncTime_DecodeSample(&next_tick, g_cycle60, &valid);
-    CHECK(valid && t_next >= prev);
-    /* 长期域（bit[32:64]）单独推进 */
-    AsyncTimeBase hi = make_sample(2, (AsyncTime)1 << 32, 0, true);
-    CHECK(AsyncTime_DecodeSample(&hi, g_cycle60, NULL) == ((AsyncTime)1 << 32));
+    /* 下一个 tick：软件域 +1ms，硬件域从 0 开始，仍 >= 上一 tick 最大值 */
+    AsyncTimeBase next_tick = make_stable_sample(base + ((AsyncTime)1 << 16), 0);
+    bool stable = false;
+    AsyncTime t_next = AsyncTime_DecodeSample(&next_tick, g_cycle60, &stable);
+    CHECK(stable && t_next >= prev);
 }
 
-static void test_time_decode_invalid(void)
+static void test_time_decode_torn_boundary(void)
 {
-    TEST("time: invalid sample never mixes generations");
+    TEST("time: torn tick sample returns newest tick start (no rollback)");
     AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
-    AsyncTimeBase s = make_sample(3, base, 59000, false); /* seq 为奇数：tick 中 */
-    bool valid = true;
-    AsyncTime t = AsyncTime_DecodeSample(&s, g_cycle60, &valid);
-    CHECK(!valid);
-    CHECK(t == base); /* 只使用软件域，不叠加硬件小数 */
-}
+    AsyncTimeBase prev_sample = make_stable_sample(base, 59000);
+    AsyncTime prev = AsyncTime_DecodeSample(&prev_sample, g_cycle60, NULL);
 
-static void test_time_reader_retry_monotonic(void)
-{
-    TEST("time: reader retry skips racing tick samples (no rollback)");
-    AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
-    AsyncTimeBase script[3];
-    script[0] = make_sample(2, base, 59000, true);                 /* t0 接近 1000.9ms */
-    script[1] = make_sample(3, base, 0, false);                    /* 读到 tick 中途，无效 */
-    script[2] = make_sample(4, base + ((AsyncTime)1 << 16), 1000, true); /* tick 后有效 */
-    size_t cursor = 0;
-    int invalid_seen = 0;
-    AsyncTime t0 = simulate_reader(script, 1, &cursor, g_cycle60, &invalid_seen);
-    AsyncTime t1 = simulate_reader(script, 3, &cursor, g_cycle60, &invalid_seen);
-    CHECK(t0 > base);
-    CHECK(t1 >= t0);
-    CHECK(invalid_seen == 1);
-}
+    /* low_first 是旧世代，low_second 是新世代 => 窗口内发生 tick */
+    AsyncTimeBase torn = make_sample(base, base + ((AsyncTime)1 << 16), 30000);
+    bool stable = true;
+    AsyncTime t = AsyncTime_DecodeSample(&torn, g_cycle60, &stable);
+    CHECK(!stable);
+    CHECK(t == base + ((AsyncTime)1 << 16)); /* 最新 tick 起点，不叠加小数 */
+    CHECK(t >= prev);                        /* 绝不回退 */
 
-static void test_time_fallback_and_stats(void)
-{
-    TEST("time: fallback path and diagnostics counters");
-    static uint16_t counter;
-    Async_TimeResetStats();
-    async_kernel.timer_cnt = &counter;
-    async_kernel.current_time = (AsyncTime)7 << ASYNC_TIME_FRAC_BITS;
-    async_kernel.time_seq = 1; /* 模拟持续 tick 更新：重试耗尽 */
-    AsyncTimeBase s;
-    Async_NowBase(&s);
-    AsyncTimeStats stats;
-    Async_TimeGetStats(&stats);
-    CHECK(!s.valid);
-    CHECK(stats.retries >= 8u);
-    CHECK(stats.fallbacks >= 1u);
-
-    /* 正常状态：序号偶数、计数稳定 -> 有效采样 */
-    Async_TimeResetStats();
-    async_kernel.time_seq = 2;
-    async_kernel.timer_cnt = &counter;
-    counter = 30000;
-    Async_NowBase(&s);
-    Async_TimeGetStats(&stats);
-    CHECK(s.valid);
-    CHECK(stats.fallbacks == 0u);
-}
-
-static void test_time_legacy_scheme_rollback(void)
-{
-    TEST("time: legacy mixed-generation decode exhibits rollback (why seqlock)");
-    /* 旧实现：软件低 32 位双读 + 硬件小数拼接；若 tick 落在两次读之间，
-     * 旧实现把小数清零并使用旧软件域 => 相比上一次含高小数域的读数回退约 1ms。 */
-    AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
-    AsyncTimeBase prev_sample = make_sample(2, base, 59000, true);
-    AsyncTime t_prev = AsyncTime_DecodeSample(&prev_sample, g_cycle60, NULL);
-    AsyncTimeBase race_sample = make_sample(3, base, 0, false); /* tick 中的旧软件域 */
-    AsyncTime t_legacy = AsyncTime_DecodeSample(&race_sample, g_cycle60, NULL); /* 旧实现退化为纯软件域 */
-    CHECK(t_legacy < t_prev); /* 旧实现会回退：这正是三域竞争问题 */
-    /* 新实现：无效采样被标记，读者重试到有效样本，结果 >= 上一次 */
-    AsyncTimeBase valid_after = make_sample(4, base + ((AsyncTime)1 << 16), 500, true);
-    AsyncTime t_new = AsyncTime_DecodeSample(&valid_after, g_cycle60, NULL);
-    CHECK(t_new > t_prev);
+    /* 之后同世代的精确读数必须 >= 边界下界 */
+    AsyncTimeBase after = make_stable_sample(base + ((AsyncTime)1 << 16), 1000);
+    AsyncTime t_after = AsyncTime_DecodeSample(&after, g_cycle60, NULL);
+    CHECK(t_after >= t);
 }
 
 static void test_time_long_domain_carry(void)
 {
     TEST("time: bit[16:31] carry into bit[32:64] stays monotonic");
-    AsyncTime base = ((AsyncTime)0xFFFF) << ASYNC_TIME_FRAC_BITS; /* 65535 ms */
-    AsyncTimeBase a = make_sample(2, base, 59999, true);
-    AsyncTimeBase b = make_sample(4, (AsyncTime)1 << 32, 1, true); /* 65536 ms -> 长期域进位 */
+    AsyncTime old_base = ((AsyncTime)0xFFFF) << ASYNC_TIME_FRAC_BITS; /* 65535 ms */
+    AsyncTime new_base = (AsyncTime)1 << 32;                          /* 65536 ms */
+    AsyncTimeBase a = make_stable_sample(old_base, 59999);
+    AsyncTimeBase b = make_sample(old_base, new_base, 1000); /* 跨 64 位进位 + tick */
     AsyncTime ta = AsyncTime_DecodeSample(&a, g_cycle60, NULL);
     AsyncTime tb = AsyncTime_DecodeSample(&b, g_cycle60, NULL);
-    CHECK(tb > ta);
-    CHECK((uint32_t)(tb >> 32) == 1u); /* 长期域 bit[32:64] 推进 */
+    CHECK(tb == new_base);
+    CHECK(tb >= ta);
+    CHECK((uint32_t)(tb >> 32) == 1u);
 }
 
+static void test_time_legacy_rollback(void)
+{
+    TEST("time: legacy mixed-generation rule rolls back (why new scheme)");
+    /* v1 旧规则：两次低字不同时使用旧世代 + 小数清零 => 相比上一读数回退。 */
+    AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
+    AsyncTime prev = AsyncTime_DecodeSample(&(AsyncTimeBase){.low_first = (uint32_t)base,
+                                                              .low_second = (uint32_t)base,
+                                                              .counter = 59000,
+                                                              .high = 0},
+                                             g_cycle60, NULL);
+    AsyncTimeBase torn = make_sample(base, base + ((AsyncTime)1 << 16), 0);
+    AsyncTime legacy = (AsyncTime)(torn.low_first & 0xFFFF0000u); /* 旧世代 + 无小数 */
+    CHECK(legacy < prev);
+    /* 新规则返回新世代起点，>= 旧读数 */
+    AsyncTime now = AsyncTime_DecodeSample(&torn, g_cycle60, NULL);
+    CHECK(now >= prev);
+}
+
+static void test_time_reader_retry_monotonic(void)
+{
+    TEST("time: retry/fallback samples never roll back");
+    AsyncTime base = (AsyncTime)1000 << ASYNC_TIME_FRAC_BITS;
+    AsyncTimeBase prev_sample = make_stable_sample(base, 59000);
+    AsyncTime prev = AsyncTime_DecodeSample(&prev_sample, g_cycle60, NULL);
+
+    /* 第一次读撕裂 -> 安全下界；随后读到新世代精确值 */
+    AsyncTimeBase torn_sample = make_sample(base, base + ((AsyncTime)1 << 16), 0);
+    AsyncTimeBase after_sample = make_stable_sample(base + ((AsyncTime)1 << 16), 5000);
+    AsyncTime t1 = AsyncTime_DecodeSample(&torn_sample, g_cycle60, NULL);
+    AsyncTime t2 = AsyncTime_DecodeSample(&after_sample, g_cycle60, NULL);
+    CHECK(t1 >= prev);
+    CHECK(t2 >= t1);
+}
+
+static void test_time_record_branchless_api(void)
+{
+    TEST("time: branchless record + later decode");
+    static uint16_t counter;
+    async_kernel.timer_cnt = &counter;
+    encode_clock((AsyncTime)2000 << ASYNC_TIME_FRAC_BITS, (uint32_t *)&async_kernel.current_time,
+                 (uint32_t *)&async_kernel.current_time + 1);
+    counter = 30000;
+
+    AsyncTimeBase sample;
+    Async_TimeRecord(&sample);
+    AsyncTime t = Async_Decode(&sample);
+    CHECK(t >= Async_Ms(2000));
+    CHECK(t < Async_Ms(2001));
+
+    /* 诊断计数 API */
+    Async_TimeResetStats();
+    async_kernel.time_retries = 3;
+    async_kernel.time_fallbacks = 1;
+    AsyncTimeStats stats;
+    Async_TimeGetStats(&stats);
+    CHECK(stats.retries == 3u && stats.fallbacks == 1u);
+    Async_TimeResetStats();
+    Async_TimeGetStats(&stats);
+    CHECK(stats.retries == 0u && stats.fallbacks == 0u);
+}
 /* ---------------- 睡眠决策 ---------------- */
 
 static void test_sleep_decision(void)
@@ -268,11 +276,11 @@ int main(void)
     test_timer_remove_arbitrary();
     test_timer_mixed_expire();
     test_time_decode_stable();
-    test_time_decode_invalid();
-    test_time_reader_retry_monotonic();
-    test_time_fallback_and_stats();
-    test_time_legacy_scheme_rollback();
+    test_time_decode_torn_boundary();
     test_time_long_domain_carry();
+    test_time_legacy_rollback();
+    test_time_reader_retry_monotonic();
+    test_time_record_branchless_api();
     test_sleep_decision();
     printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
