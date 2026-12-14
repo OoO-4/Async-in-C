@@ -1,4 +1,4 @@
-# 图解：实测内存快照、任务时间轴与 API 选择
+# 图解：实测内存快照、共享栈多活跃帧、任务时间轴与 API 选择
 
 所有图由 [tools/gen_diagrams.py](../tools/gen_diagrams.py) 生成（纯 SVG，无外部依赖）：
 
@@ -9,7 +9,9 @@ python tools\gen_diagrams.py
 图解数据来自新增的实测固件 [examples/bench/h750_memflow](../examples/bench/h750_memflow/RESULT.md)：
 同一份 `control(Async) → outer → inner → normal_helper` 函数体，分别编译为 `Async` / `AsyncFast`，
 在 H750 上采集 S0–S12 的 SP/FP、`stack_base`、heap current/peak、当前 TCB 和 phase。
-数值均为 H750 64 MHz、RAM 加载、N=1 的实测值；`mismatch=0`、`local_ok=2`、`CFSR=0`。
+数值均为 H750 64 MHz、RAM 加载、N=1 的实测值；`mismatch=0`、`CFSR=0`。
+共享栈多活跃帧/无堆方案的数据来自 [examples/bench/h750_shared_noheap](../examples/bench/h750_shared_noheap/RESULT.md)
+（`ASYNC_ENABLE_HEAP=0`，wrapper→entry→outer→inner→helper，S0–S11）。
 
 ## 图例
 
@@ -23,6 +25,8 @@ python tools\gen_diagrams.py
 | 灰色 | main/start 共享栈帧；`entry` = AsyncTaskStartup 8 B caller 帧 |
 | 琥珀色 | `wrapper` = AsyncFastTaskStartup 帧 40 B（TCB 32 + 保存 r7/lr 8） |
 | 紫色虚线箭头 | caller：本帧保存的返回地址（lr）指向的调用者帧 |
+| 绿色虚线/`sb` | `stack_base`：最内层 AsyncFast 作用域边界；普通 helper 帧可在其下方 |
+| `SP` / `FP` 标记 | 当前栈指针/帧指针指向的地址（本例快照 `SP=FP`，均为当前帧底） |
 | 左/右列 | 每列左=Heap，右=Shared Stack |
 
 ## 1. 实测内存快照（Async vs AsyncFast）
@@ -51,6 +55,9 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
 
 固定场景：`control` 为 `Async`；`outer`、`inner` 是同一任务内的嵌套协程调用；`normal_helper`
 是普通 C 函数；`inner` 在 helper 返回后 `Async_Yield()` 一次，`control` 等待 `outer` 结束。
+
+> 这里 AsyncFast 组是 **heap 模式对照**（含 control 的 heap 帧与 S4 临时 TCB）。
+> 共享栈上多个活跃帧如何用 SP/FP/stack_base 实现，以无堆方案为例见 §2。
 
 ### 1.1 调度器入口与新执行流（实测）
 
@@ -104,7 +111,62 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
 完整快照表（S0–S12 的 SP/FP/sb/heap/TCB）见
 [examples/bench/h750_memflow/RESULT.md](../examples/bench/h750_memflow/RESULT.md)。
 
-## 2. 任务模型时间轴（创建 / 调度 / 等待）
+## 2. 共享栈多活跃帧：无堆方案（SP/FP/stack_base）
+
+![共享栈多活跃帧：无堆方案](images/shared-stack-noheap.svg)
+
+场景：`ASYNC_ENABLE_HEAP=0`，`Async_Start(entry)` 用内部静态 `entry_bootstrap`；入口 wrapper
+`AsyncFastTaskStartup` 将 TCB 迁到共享栈；同一任务内直接嵌套
+`entry → outer → inner → helper`，无堆、无临时 TCB。S5 时 5 个活跃帧同时在共享栈上。
+
+### 2.1 地址与帧（S5 峰值）
+
+| 帧 | 地址范围 | 大小 | FP | 说明 |
+| --- | --- | --- | --- | --- |
+| main/start | 0x2407FFC8..0x24080000 | 56 B | — | 启动/main |
+| wrapper+TCB | 0x2407FFA0..0x2407FFC8 | 40 B | 0x2407FFA0 | `AsyncFastTaskStartup`：TCB32+保存 r7/lr8；新执行流根 |
+| entry | 0x2407FF70..0x2407FFA0 | 48 B | 0x2407FF70 | `AsyncFast` 任务入口；caller=wrapper |
+| outer | 0x2407FF00..0x2407FF70 | 112 B | 0x2407FF00 | 直接嵌套；caller=entry |
+| inner | 0x2407FE70..0x2407FF00 | 144 B | 0x2407FE70 | 直接嵌套；caller=outer |
+| helper | 0x2407FE48..0x2407FE70 | 40 B | 0x2407FE48 | 普通 C 函数；caller=inner；在 stack_base 之下 |
+
+- **SP/FP**：每个函数序言把 `r7` 设为 `sp=本帧底`；快照处 `SP=FP=当前帧底`。图中当前
+  SP/FP 箭头指向该地址，每帧右侧另标 `FP=该帧底`。S5 FP 链（由各帧 saved r7 读回）：
+  `helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0`。
+- **多个活跃帧**：帧连续向下排列；每帧保存 caller 的 FP/LR，因此挂起/调用时互不覆盖。
+  caller 链：helper→inner→outer→entry→wrapper（wrapper 为根）。
+- **stack_base**：随最内层 AsyncFast 作用域移动：entry `0x2407FF70`（S2）→ outer
+  `0x2407FF00`（S3）→ inner `0x2407FE70`（S4）；S5 helper 期间保持 `0x2407FE70`，
+  helper `SP=FP=0x2407FE48`（低于 sb 40 B）；返回后恢复 `0x2407FE70`。wrapper/entry/outer/inner
+  在 sb 之上；普通 helper 在 sb 之下。
+- **无堆/静态**：heap=0；S1 静态 `entry_bootstrap`（0x24000CD4）→ S2 wrapper 栈 TCB
+  （0x2407FFA0）；S11 entry 返回后 wrapper 退出回 system，wrapper/entry 帧与栈 TCB 回收；
+  system TCB 0x24000D58；无临时 TCB、无 `free`。
+- S6/S7/S8 为 inner 的 helper 返回/挂起前/恢复；S9 inner 返回 outer；S10 outer 返回 entry；
+  S11 退出后 system。S0 只有 main 24 B，S1 起 main/start 56 B。
+
+### 2.2 实测点（SP/FP/sb/TCB）
+
+| 点 | 含义 | SP=FP | stack_base | 当前 TCB |
+| --- | --- | --- | --- | --- |
+| S0 | main 启动前 | 0x2407FFE8 | — | — |
+| S1 | system 首次 LoopHook | 0x2407FFB8 | 0x2407FFC8 | system（static 0x24000D58） |
+| S2 | entry 入口 | 0x2407FF70 | 0x2407FF70 | wrapper 栈 0x2407FFA0 |
+| S3 | outer 入口 | 0x2407FF00 | 0x2407FF00 | wrapper 栈 0x2407FFA0 |
+| S4 | inner 入口 | 0x2407FE70 | 0x2407FE70 | wrapper 栈 0x2407FFA0 |
+| S5 | helper 内部 | 0x2407FE48 | 0x2407FE70 | wrapper 栈 0x2407FFA0 |
+| S6 | helper 返回（inner） | 0x2407FE70 | 0x2407FE70 | wrapper 栈 0x2407FFA0 |
+| S7 | inner 挂起前 | 0x2407FE70 | 0x2407FE70 | wrapper 栈 0x2407FFA0 |
+| S8 | inner 恢复 | 0x2407FE70 | 0x2407FE70 | wrapper 栈 0x2407FFA0 |
+| S9 | inner 返回→outer | 0x2407FF00 | 0x2407FF00 | wrapper 栈 0x2407FFA0 |
+| S10 | outer 返回→entry | 0x2407FF70 | 0x2407FF70 | wrapper 栈 0x2407FFA0 |
+| S11 | 退出后 system | 0x2407FFB8 | 0x2407FFC8 | system（static 0x24000D58） |
+
+校验：`local_ok=3`、`mismatch=0`、`CFSR=0`；S1/S11 `stack_base` 一致；无 `malloc/free` 调用。
+完整数据与 FP 链 GDB 验证见
+[examples/bench/h750_shared_noheap/RESULT.md](../examples/bench/h750_shared_noheap/RESULT.md)。
+
+## 3. 任务模型时间轴（创建 / 调度 / 等待）
 
 ![任务模型时间轴](images/task-timeline.svg)
 
@@ -122,7 +184,7 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
 - **S12 退出**：outer 退出后 control 恢复；Async 帧 free、Fast 栈帧/TCB 回收；
 - 两种模式最终 `SP=stack_base`、heap current=120 B、`mismatch=0`。
 
-## 3. 完全无堆（`ASYNC_ENABLE_HEAP=0`）
+## 4. 完全无堆（`ASYNC_ENABLE_HEAP=0`）
 
 ![完全无堆内存模型](images/heap-less-memory.svg)
 
@@ -135,7 +197,7 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
   AsyncFast 仍要求 LIFO，无堆测试逐个创建/等待；
 - 回归：`tests\qemu\an385_lib\run.ps1 -NoHeap` → `NOHEAP-PASS done=4 yields=15`。
 
-## 4. API 选择
+## 5. API 选择
 
 ![API 选择](images/api-decision.svg)
 
@@ -148,7 +210,7 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
 | 完全无堆静态 TCB | `AsyncFast`/普通 | `Async_TaskCreateStatic` | 静态 | 共享栈/无 | 无 | LIFO |
 | AsyncFast 但堆 TCB | `AsyncFast` | `Async_TaskCreate` | heap | 共享栈 | TCB | LIFO |
 
-## 5. 常见错误与排查
+## 6. 常见错误与排查
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |

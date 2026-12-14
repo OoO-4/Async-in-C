@@ -287,7 +287,7 @@
 <text x="46" y="641" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.4" fill="#1f2937" font-weight="400" text-anchor="start">S12：释放 outer TCB/帧与 inner 帧，heap 回 120 B；SP=0x2407FFC8</text>
 <text x="46" y="680" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#6b7280" font-weight="400" text-anchor="start">S3 同 S2、S6 同 S5（仅调用前）未重复；S10 为 inner 即将挂起前快照；红框=当前 FP 帧。</text>
 <rect x="20" y="806" width="1780" height="690" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="36" y="844" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="18" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast：新执行流在 Shared Stack（wrapper 是 caller；TCB 在 wrapper）</text>
+<text x="36" y="844" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="18" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast（heap 模式对照）：新执行流在 Shared Stack（wrapper 是 caller；TCB 在 wrapper）</text>
 <text x="36" y="866" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#6b7280" font-weight="400" text-anchor="start">AsyncFastTaskStartup 是共享栈新执行流根：wrapper 40B（TCB32+保存8）→ outer 112 → inner 144 → helper 40；红=当前 FP 帧</text>
 <line x1="265" y1="904" x2="283" y2="904" stroke="#475569" stroke-width="1.8" marker-end="url(#ar)"/>
 <text x="274" y="892" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10" fill="#334155" font-weight="400" text-anchor="middle">启动调度 / 首个 LoopHook</text>
@@ -548,7 +548,7 @@
 <text x="806" y="1400" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.6" fill="#6b7280" font-weight="400" text-anchor="start">SP=0x2407FFC8; TCB 0x24000F00</text>
 <text x="806" y="1414" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.6" fill="#334155" font-weight="400" text-anchor="start">caller: entry 8B</text>
 <rect x="30" y="1220" width="740" height="186" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="46" y="1246" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast 实测要点</text>
+<text x="46" y="1246" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast（heap 模式对照） 实测要点</text>
 <text x="46" y="1266" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.4" fill="#1f2937" font-weight="400" text-anchor="start">heap：control 120（TCB40 + ctl64 + entry8 + 头8）；S4 临时 TCB40 → heap160；S5 释放回 120</text>
 <text x="46" y="1283" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.4" fill="#1f2937" font-weight="400" text-anchor="start">共享栈：main/start 56 + wrapper40 + outer112 + inner144 + helper40；wrapper 含 TCB32 + 保存 r7/lr 8</text>
 <text x="46" y="1300" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.4" fill="#1f2937" font-weight="400" text-anchor="start">wrapper = AsyncFastTaskStartup：新执行流根（无 caller 帧）；outer 的 caller 就是它</text>

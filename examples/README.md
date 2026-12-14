@@ -34,6 +34,13 @@
 - 红框=当前 FP 帧；caller 箭头=lr 指向的调用者帧（Async outer→entry8；Fast outer→wrapper）；
 - 详细数据见 [bench/h750_memflow/RESULT.md](bench/h750_memflow/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md)。
 
+## `bench/h750_shared_noheap` — 无堆共享栈多活跃帧（SP/FP/stack_base）
+
+- `ASYNC_ENABLE_HEAP=0`；`Async_Start(entry)` 静态 bootstrap → wrapper 栈 TCB → entry → outer → inner → helper；
+- S5 时 wrapper/entry/outer/inner 在 `stack_base=0x2407FE70` 之上，helper 40 B 在 sb 之下；
+- SP/FP 均为当前帧底；FP 链 helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0；
+- heap=0，无临时 TCB/free；S0–S11 数据见 [bench/h750_shared_noheap/RESULT.md](bench/h750_shared_noheap/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md) §2。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；

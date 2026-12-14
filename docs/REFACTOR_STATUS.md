@@ -498,3 +498,18 @@ powershell -File tests\compile\matrix.ps1
 - [x] 验证：独立 LR 采样构建 GDB 读 saved LR：control/outer→AsyncTaskStartup、inner→outer、
       helper→inner；Fast outer→wrapper 由调用点/反汇编确认。采样构建地址整体偏移，正式快照表保持未插桩地址。
 - [x] README/EN/DIAGRAMS/RESULT/README（memflow）同步；SVG/link 校验。
+
+
+## 2026-12-15 00:10–01:00（共享栈多活跃帧 / 无堆方案 / SP-FP 标注）
+
+- [x] 新增无堆实测固件 `examples/bench/h750_shared_noheap`（ASYNC_ENABLE_HEAP=0）：
+      Async_Start(entry) 静态 entry_bootstrap → wrapper 栈 TCB → entry→outer→inner→helper；
+      S0–S11 采集 SP/FP/stack_base/TCB；heap=0；local_ok=3、mismatch=0、CFSR=0。
+- [x] 实测 S5 5 个活跃帧：wrapper 40 + entry 48 + outer 112 + inner 144（均在 sb=0x2407FE70 之上）
+      + helper 40（0x2407FE48..0x2407FE70，sb 之下）；SP=FP=当前帧底。
+- [x] GDB 读取 S5 saved r7：helper FE48→inner FE70→outer FF00→entry FF70→wrapper FFA0；
+      saved lr 目标：helper→inner、inner→outer、outer→entry、entry→wrapper。
+- [x] 新图 `docs/images/shared-stack-noheap.svg`（参考蛇形；SP/FP 箭头+地址；每帧 FP 标签；
+      stack_base 线；FP 链/5 活跃帧；无堆静态/heap=0）；DIAGRAMS §2、README/EN §2.2。
+- [x] 现有 memory-snapshots Fast 组标为“heap 模式对照”，共享栈多帧/无堆以新图为例。
+- [x] 新图生成器 `shared_stack_noheap()`；SVG/链接校验。

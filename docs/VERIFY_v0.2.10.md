@@ -88,6 +88,16 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
   的 SP 回到 `stack_base`（此前停在 inner SP）。
 - QEMU 新增直接嵌套 fast 回归；链式/交替数据不变。
 
+## 无堆共享栈多活跃帧（`h750_shared_noheap`）
+
+- `ASYNC_ENABLE_HEAP=0`，`Async_Start(entry)` 静态 bootstrap → wrapper 栈 TCB → entry → outer → inner → helper；
+- S5：wrapper/entry/outer/inner 在 `stack_base=0x2407FE70` 之上，helper 40B 在 `0x2407FE48..0x2407FE70`；
+  SP=FP=当前帧底；FP 链 helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 →
+  entry 0x2407FF70 → wrapper 0x2407FFA0（GDB 读 saved r7 验证）；
+- heap=0、local_ok=3、mismatch=0、CFSR=0；S1 静态 entry_bootstrap → S2 wrapper 栈 TCB
+  0x2407FFA0 → S11 回 system，wrapper/TCB 回收；system TCB 0x24000D58。
+- 图解见 `docs/DIAGRAMS.md` §2；数据见 `examples/bench/h750_shared_noheap/RESULT.md`。
+
 ## 回归
 
 | 测试 | 结果 |

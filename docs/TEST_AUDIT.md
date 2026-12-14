@@ -131,6 +131,9 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 - AsyncFast：S5 heap120（临时 TCB 释放）、S8 helper（SP=0x2407FE78）、S12 heap120/SP=stack_base；
 - 两模式 mismatch=0、CFSR=0；同一函数体直接嵌套调用（非新任务），TCB 共用 outer。
 - 数据见 `examples/bench/h750_memflow/RESULT.md`，图解见 `docs/DIAGRAMS.md`。
+- 无堆共享栈：S5 活跃帧 wrapper/entry/outer/inner 在 sb=0x2407FE70 之上，helper 在 0x2407FE48..0x2407FE70；
+  FP 链 helper FE48→inner FE70→outer FF00→entry FF70→wrapper FFA0（GDB 读取 saved r7 验证）；
+  SP=FP=当前帧底；heap=0；S11 退出回 system，wrapper/TCB 回收。
 - caller/FP：红框=当前活跃帧（FP）；caller=保存的 lr 指向的帧。实测 Async control/outer→AsyncTaskStartup（8B，heap）；
   inner→outer；helper→inner；Fast outer→AsyncFastTaskStartup wrapper（40B，TCB32+保存8）；inner→outer；helper→inner。
 
@@ -146,6 +149,7 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 | Flash 简单运行 | PASS；最后保留测试镜像，不操作选项字节 |
 | **完全无堆（`-NoHeap`）** | PASS：静态入口 bootstrap、FastStatic、静态 TCB、裸汇编任务入口；malloc/free 未调用（见 §2.6） |
 | **实测内存快照/时间轴** | `h750_memflow` Async/Fast 各 S0–S12；mismatch=0（见 §2.5） |
+| **无堆共享栈多活跃帧** | `h750_shared_noheap` S0–S11，heap=0，SP/FP/stack_base/FP 链实测；mismatch=0（见 §2.5） |
 | **AsyncFast TCB 进栈（v0.2.10）** | 链式/交替/RAM/TCM/ITCM 重跑；全部 mismatch=0（见 §4.0） |
 
 ## 4. 新增交替与 TCM 分析

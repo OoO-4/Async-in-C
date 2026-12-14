@@ -1,0 +1,373 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1880" height="1540" viewBox="0 0 1880 1540" role="img" aria-label="共享栈多活跃帧：无堆方案（wrapper → entry → outer → inner → helper，S0–S11 实测）">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/></marker><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/></marker><marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/></marker><style>text{font-family:'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif;fill:#1f2937} .mono{font-family:'Cascadia Code','Consolas','DejaVu Sans Mono',monospace} .small{font-size:12px;fill:#6b7280}</style></defs>
+<rect x="0" y="0" width="1880" height="1540" rx="0" fill="#f8fafc" stroke="none" stroke-width="1.5"/>
+<text x="28" y="38" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="25" fill="#1f2937" font-weight="700" text-anchor="start">共享栈多活跃帧：无堆方案（wrapper → entry → outer → inner → helper，S0–S11 实测）</text>
+<text x="28" y="63" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#6b7280" font-weight="400" text-anchor="start">地址真实；上排进入/调用→，下排返回/退出←；红框=当前 FP 帧；紫虚线=caller；帧右侧 FP=该帧底部；当前 SP/FP 指向当前帧底（r7=sp）；stack_base=最内层 AsyncFast 边界；heap=0</text>
+<rect x="18" y="96" width="1844" height="1166" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<line x1="322" y1="100" x2="334" y2="100" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="330" y="88" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">启动调度 / LoopHook</text>
+<rect x="30" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="40" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S0 main 启动前</text>
+<text x="34" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="134" y="164.0" width="76" height="20.400000000000006" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="218" y="173.2" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main 24</text>
+<text x="218" y="183.2" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFE8</text>
+<text x="34" y="187.4" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FFE8</text>
+<text x="90" y="181.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="90" y="193.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="114" y1="182.4" x2="132" y2="184.4" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="114" y1="192.4" x2="132" y2="184.4" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="132" y1="184.4" x2="212" y2="184.4" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="38" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FFE8  FP=0x2407FFE8</text>
+<text x="38" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=—  TCB=—</text>
+<text x="38" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">root: main；heap 0</text>
+<line x1="628" y1="100" x2="640" y2="100" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="636" y="88" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">bootstrap→wrapper TCB</text>
+<rect x="336" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="346" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S1 system LoopHook</text>
+<text x="340" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="440" y="164.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="524" y="186.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="524" y="196.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="440" y="211.6" width="76" height="13.599999999999994" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="524" y="217.39999999999998" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">system 16</text>
+<text x="524" y="227.39999999999998" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFB8</text>
+<line x1="436" y1="211.6" x2="520" y2="211.6" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="340" y="214.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.2" fill="#15803d" font-weight="400" text-anchor="start">2407FFC8</text>
+<text x="398" y="209.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.6" fill="#15803d" font-weight="700" text-anchor="start">sb</text>
+<text x="340" y="228.2" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FFB8</text>
+<text x="396" y="222.2" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="396" y="234.2" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="420" y1="223.2" x2="438" y2="225.2" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="420" y1="233.2" x2="438" y2="225.2" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="438" y1="225.2" x2="518" y2="225.2" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="344" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FFB8  FP=0x2407FFB8</text>
+<text x="344" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FFC8  TCB=0x24000D58</text>
+<text x="344" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">root: system；entry_bootstrap 静态</text>
+<line x1="934" y1="100" x2="946" y2="100" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="942" y="88" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">entry 调用 outer</text>
+<rect x="642" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="652" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S2 entry 入口</text>
+<text x="646" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="746" y="164.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="830" y="186.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="830" y="196.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="746" y="211.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="830" y="227.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="830" y="237.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="746" y="245.6" width="76" height="40.79999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="830" y="265.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="830" y="275.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<line x1="754" y1="266.0" x2="754" y2="228.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="742" y1="286.4" x2="826" y2="286.4" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="646" y="289.4" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FF70</text>
+<text x="702" y="283.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="702" y="295.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="726" y1="284.4" x2="744" y2="286.4" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="726" y1="294.4" x2="744" y2="286.4" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="744" y1="286.4" x2="824" y2="286.4" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="650" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FF70  FP=0x2407FF70</text>
+<text x="650" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FF70  TCB=0x2407FFA0</text>
+<text x="650" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: entry→wrapper (root)</text>
+<line x1="1240" y1="100" x2="1252" y2="100" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="1248" y="88" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">outer 调用 inner</text>
+<rect x="948" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="958" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S3 outer 入口</text>
+<text x="952" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1052" y="164.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1136" y="186.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1136" y="196.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1052" y="211.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1136" y="227.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1136" y="237.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1052" y="245.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1136" y="265.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1136" y="275.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1052" y="286.4" width="76" height="95.20000000000005" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1136" y="333.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1136" y="343.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<line x1="1060" y1="266.0" x2="1060" y2="228.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1060" y1="334.0" x2="1060" y2="266.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1048" y1="381.6" x2="1132" y2="381.6" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="952" y="384.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FF00</text>
+<text x="1008" y="378.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1008" y="390.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1032" y1="379.6" x2="1050" y2="381.6" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1032" y1="389.6" x2="1050" y2="381.6" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1050" y1="381.6" x2="1130" y2="381.6" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="956" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FF00  FP=0x2407FF00</text>
+<text x="956" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FF00  TCB=0x2407FFA0</text>
+<text x="956" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: outer→entry→wrapper</text>
+<line x1="1546" y1="100" x2="1558" y2="100" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="1554" y="88" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">inner 调用 helper</text>
+<rect x="1254" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1264" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S4 inner 入口</text>
+<text x="1258" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1358" y="164.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1442" y="186.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1442" y="196.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1358" y="211.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1442" y="227.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1442" y="237.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1358" y="245.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1442" y="265.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1442" y="275.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1358" y="286.4" width="76" height="95.20000000000005" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1442" y="333.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1442" y="343.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<rect x="1358" y="381.6" width="76" height="122.39999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1442" y="441.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">inner 144</text>
+<text x="1442" y="451.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE70</text>
+<line x1="1366" y1="266.0" x2="1366" y2="228.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1366" y1="334.0" x2="1366" y2="266.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1366" y1="442.8" x2="1366" y2="334.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1354" y1="504.0" x2="1438" y2="504.0" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="1258" y="507.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FE70</text>
+<text x="1314" y="501.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1314" y="513.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1338" y1="502.0" x2="1356" y2="504.0" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1338" y1="512.0" x2="1356" y2="504.0" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1356" y1="504.0" x2="1436" y2="504.0" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="1262" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FE70  FP=0x2407FE70</text>
+<text x="1262" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FE70  TCB=0x2407FFA0</text>
+<text x="1262" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: inner→outer→entry→wrapper</text>
+<rect x="1560" y="112" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1570" y="130" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S5 helper 内部</text>
+<text x="1564" y="163" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1664" y="164.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1748" y="186.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1748" y="196.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1664" y="211.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1748" y="227.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1748" y="237.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1664" y="245.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1748" y="265.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1748" y="275.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1664" y="286.4" width="76" height="95.20000000000005" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1748" y="333.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1748" y="343.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<rect x="1664" y="381.6" width="76" height="122.39999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1748" y="441.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">inner 144</text>
+<text x="1748" y="451.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE70</text>
+<rect x="1664" y="504.0" width="76" height="34.0" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1748" y="520.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">helper 40</text>
+<text x="1748" y="530.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE48</text>
+<line x1="1672" y1="266.0" x2="1672" y2="228.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1672" y1="334.0" x2="1672" y2="266.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1672" y1="442.8" x2="1672" y2="334.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1672" y1="521.0" x2="1672" y2="442.8" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1660" y1="504.0" x2="1744" y2="504.0" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="1564" y="507.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.2" fill="#15803d" font-weight="400" text-anchor="start">2407FE70</text>
+<text x="1622" y="502.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.6" fill="#15803d" font-weight="700" text-anchor="start">sb</text>
+<text x="1564" y="541.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FE48</text>
+<text x="1620" y="535.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1620" y="547.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1644" y1="536.0" x2="1662" y2="538.0" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1644" y1="546.0" x2="1662" y2="538.0" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1662" y1="538.0" x2="1742" y2="538.0" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="1568" y="562" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FE48  FP=0x2407FE48</text>
+<text x="1568" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FE70  TCB=0x2407FFA0</text>
+<text x="1568" y="594" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: helper→inner→outer→entry→wrapper</text>
+<line x1="1705.0" y1="635" x2="1705.0" y2="687" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="1715.0" y="663.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.2" fill="#334155" font-weight="400" text-anchor="start">helper 返回</text>
+<rect x="1560" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1570" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S6 helper 返回</text>
+<text x="1564" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1664" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1748" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1748" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1664" y="789.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1748" y="805.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1748" y="815.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1664" y="823.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1748" y="843.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1748" y="853.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1664" y="864.4" width="76" height="95.20000000000005" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1748" y="911.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1748" y="921.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<rect x="1664" y="959.6" width="76" height="122.39999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1748" y="1019.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">inner 144</text>
+<text x="1748" y="1029.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE70</text>
+<line x1="1672" y1="844.0" x2="1672" y2="806.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1672" y1="912.0" x2="1672" y2="844.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1672" y1="1020.8" x2="1672" y2="912.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1660" y1="1082.0" x2="1744" y2="1082.0" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="1564" y="1085.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FE70</text>
+<text x="1620" y="1079.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1620" y="1091.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1644" y1="1080.0" x2="1662" y2="1082.0" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1644" y1="1090.0" x2="1662" y2="1082.0" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1662" y1="1082.0" x2="1742" y2="1082.0" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="1568" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FE70  FP=0x2407FE70</text>
+<text x="1568" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FE70  TCB=0x2407FFA0</text>
+<text x="1568" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: inner→outer→entry→wrapper</text>
+<line x1="1697.0" y1="1230" x2="1407.0" y2="1230" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="1552.0" y="1247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">inner 挂起前</text>
+<rect x="1254" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1264" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S7 inner 挂起前</text>
+<text x="1258" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1358" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1442" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1442" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1358" y="789.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1442" y="805.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1442" y="815.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1358" y="823.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1442" y="843.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1442" y="853.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1358" y="864.4" width="76" height="95.20000000000005" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1442" y="911.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1442" y="921.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<rect x="1358" y="959.6" width="76" height="122.39999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1442" y="1019.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">inner 144</text>
+<text x="1442" y="1029.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE70</text>
+<line x1="1366" y1="844.0" x2="1366" y2="806.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1366" y1="912.0" x2="1366" y2="844.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1366" y1="1020.8" x2="1366" y2="912.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1354" y1="1082.0" x2="1438" y2="1082.0" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="1258" y="1085.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FE70</text>
+<text x="1314" y="1079.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1314" y="1091.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1338" y1="1080.0" x2="1356" y2="1082.0" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1338" y1="1090.0" x2="1356" y2="1082.0" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1356" y1="1082.0" x2="1436" y2="1082.0" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="1262" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FE70  FP=0x2407FE70</text>
+<text x="1262" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FE70  TCB=0x2407FFA0</text>
+<text x="1262" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: inner→outer→entry→wrapper; wait</text>
+<line x1="1391.0" y1="1230" x2="1101.0" y2="1230" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="1246.0" y="1247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">Async_Yield / 恢复</text>
+<rect x="948" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="958" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S8 inner 恢复</text>
+<text x="952" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="1052" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="1136" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="1136" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="1052" y="789.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="1136" y="805.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="1136" y="815.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="1052" y="823.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1136" y="843.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="1136" y="853.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="1052" y="864.4" width="76" height="95.20000000000005" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="1136" y="911.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="1136" y="921.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<rect x="1052" y="959.6" width="76" height="122.39999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="1136" y="1019.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">inner 144</text>
+<text x="1136" y="1029.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FE70</text>
+<line x1="1060" y1="844.0" x2="1060" y2="806.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1060" y1="912.0" x2="1060" y2="844.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1060" y1="1020.8" x2="1060" y2="912.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="1048" y1="1082.0" x2="1132" y2="1082.0" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="952" y="1085.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FE70</text>
+<text x="1008" y="1079.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="1008" y="1091.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="1032" y1="1080.0" x2="1050" y2="1082.0" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="1032" y1="1090.0" x2="1050" y2="1082.0" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="1050" y1="1082.0" x2="1130" y2="1082.0" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="956" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FE70  FP=0x2407FE70</text>
+<text x="956" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FE70  TCB=0x2407FFA0</text>
+<text x="956" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: inner→outer→entry→wrapper; resume</text>
+<line x1="1085.0" y1="1230" x2="795.0" y2="1230" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="940.0" y="1247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">inner 返回</text>
+<rect x="642" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="652" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S9 inner 返回→outer</text>
+<text x="646" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="746" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="830" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="830" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="746" y="789.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="830" y="805.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="830" y="815.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="746" y="823.6" width="76" height="40.79999999999998" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="830" y="843.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="830" y="853.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<rect x="746" y="864.4" width="76" height="95.20000000000005" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="830" y="911.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">outer 112</text>
+<text x="830" y="921.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF00</text>
+<line x1="754" y1="844.0" x2="754" y2="806.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="754" y1="912.0" x2="754" y2="844.0" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="742" y1="959.6" x2="826" y2="959.6" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="646" y="962.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FF00</text>
+<text x="702" y="956.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="702" y="968.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="726" y1="957.6" x2="744" y2="959.6" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="726" y1="967.6" x2="744" y2="959.6" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="744" y1="959.6" x2="824" y2="959.6" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="650" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FF00  FP=0x2407FF00</text>
+<text x="650" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FF00  TCB=0x2407FFA0</text>
+<text x="650" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: outer→entry→wrapper</text>
+<line x1="779.0" y1="1230" x2="489.0" y2="1230" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="634.0" y="1247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">outer 返回</text>
+<rect x="336" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="346" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S10 outer 返回→entry</text>
+<text x="340" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="440" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="524" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="524" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="440" y="789.6" width="76" height="34.0" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="524" y="805.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">wrapper+TCB 40</text>
+<text x="524" y="815.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFA0</text>
+<rect x="440" y="823.6" width="76" height="40.79999999999998" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="524" y="843.0" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">entry 48</text>
+<text x="524" y="853.0" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FF70</text>
+<line x1="448" y1="844.0" x2="448" y2="806.6" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<line x1="436" y1="864.4" x2="520" y2="864.4" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="340" y="867.4" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FF70</text>
+<text x="396" y="861.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="396" y="873.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="420" y1="862.4" x2="438" y2="864.4" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="420" y1="872.4" x2="438" y2="864.4" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="438" y1="864.4" x2="518" y2="864.4" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="344" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FF70  FP=0x2407FF70</text>
+<text x="344" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FF70  TCB=0x2407FFA0</text>
+<text x="344" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">链: entry→wrapper</text>
+<line x1="473.0" y1="1230" x2="183.0" y2="1230" stroke="#475569" stroke-width="1.7" marker-end="url(#ar)"/>
+<text x="328.0" y="1247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#334155" font-weight="400" text-anchor="middle">entry 返回 / wrapper 退出</text>
+<rect x="30" y="690" width="290" height="520" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="40" y="708" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.6" fill="#1f2937" font-weight="700" text-anchor="start">S11 退出后 system</text>
+<text x="34" y="741" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.5" fill="#6b7280" font-weight="400" text-anchor="start">24080000</text>
+<rect x="134" y="742.0" width="76" height="47.599999999999994" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="218" y="764.8" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">main/start 56</text>
+<text x="218" y="774.8" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">base 0x2407FFC8</text>
+<rect x="134" y="789.6" width="76" height="13.599999999999994" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="2.0"/>
+<text x="218" y="795.4" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#1f2937" font-weight="700" text-anchor="start">system 16</text>
+<text x="218" y="805.4" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.4" fill="#6b7280" font-weight="400" text-anchor="start">FP 0x2407FFB8</text>
+<line x1="130" y1="789.6" x2="214" y2="789.6" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="34" y="792.6" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.2" fill="#15803d" font-weight="400" text-anchor="start">2407FFC8</text>
+<text x="92" y="787.6" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.6" fill="#15803d" font-weight="700" text-anchor="start">sb</text>
+<text x="34" y="806.2" font-family="'Cascadia Code','Consolas','DejaVu Sans Mono',monospace" font-size="7.6" fill="#1d4ed8" font-weight="400" text-anchor="start">2407FFB8</text>
+<text x="90" y="800.2" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#1d4ed8" font-weight="700" text-anchor="start">SP</text>
+<text x="90" y="812.2" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="7.4" fill="#b91c1c" font-weight="700" text-anchor="start">FP</text>
+<line x1="114" y1="801.2" x2="132" y2="803.2" stroke="#1d4ed8" stroke-width="1.2" marker-end="url(#arb)"/>
+<line x1="114" y1="811.2" x2="132" y2="803.2" stroke="#b91c1c" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="132" y1="803.2" x2="212" y2="803.2" stroke="#b91c1c" stroke-width="1.2"/>
+<text x="38" y="1140" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.3" fill="#1f2937" font-weight="400" text-anchor="start">SP=0x2407FFB8  FP=0x2407FFB8</text>
+<text x="38" y="1156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.1" fill="#6b7280" font-weight="400" text-anchor="start">sb=0x2407FFC8  TCB=0x24000D58</text>
+<text x="38" y="1172" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.0" fill="#334155" font-weight="400" text-anchor="start">root: system；wrapper/TCB 已回收</text>
+<rect x="30" y="1274" width="1820" height="188" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="46" y="1300" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">共享栈如何容纳多个活跃帧（无堆方案实测）</text>
+<text x="46" y="1322" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.6" fill="#1f2937" font-weight="400" text-anchor="start">FP/SP：每个函数序言把 r7 指向本帧底部；快照处 SP=FP=当前帧底（r7=sp）；调用时 SP 向下增长，返回时逐层回弹。</text>
+<text x="46" y="1342" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.6" fill="#1f2937" font-weight="400" text-anchor="start">帧连续：main/start 56 → wrapper 40（TCB32+保存8）→ entry 48 → outer 112 → inner 144；helper 40 在 stack_base 之下。</text>
+<text x="46" y="1362" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.6" fill="#1f2937" font-weight="400" text-anchor="start">S5 FP 链：helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0（每帧 saved r7 指向 caller 帧底）。</text>
+<text x="46" y="1382" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.6" fill="#1f2937" font-weight="400" text-anchor="start">stack_base：entry 0x2407FF70 → outer 0x2407FF00 → inner 0x2407FE70；helper 期间保持 0x2407FE70，SP/FP=0x2407FE48（低于 sb 40 B）；返回后恢复。</text>
+<text x="46" y="1402" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.6" fill="#1f2937" font-weight="400" text-anchor="start">无堆：heap=0；S1 静态 entry_bootstrap 0x24000CD4 → S2 wrapper 栈 TCB 0x2407FFA0；S11 退出回 system；system TCB 0x24000D58；无临时 TCB/free。</text>
+<rect x="30" y="1472" width="1820" height="48" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<rect x="46" y="1489" width="20" height="14" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+<text x="72" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">main/start</text>
+<rect x="188" y="1489" width="20" height="14" rx="3" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.2"/>
+<text x="214" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">system</text>
+<rect x="308" y="1489" width="20" height="14" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.2"/>
+<text x="334" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">wrapper+TCB</text>
+<rect x="450" y="1489" width="20" height="14" rx="3" fill="#93c5fd" stroke="#2563eb" stroke-width="1.2"/>
+<text x="476" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">Fast 帧</text>
+<rect x="570" y="1489" width="20" height="14" rx="3" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.2"/>
+<text x="596" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">helper</text>
+<rect x="690" y="1489" width="20" height="14" rx="3" fill="#f8cecc" stroke="#b85450" stroke-width="1.2"/>
+<text x="716" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">活跃 FP</text>
+<line x1="810" y1="1496" x2="836" y2="1496" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>
+<text x="842" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">stack_base</text>
+<line x1="930" y1="1496" x2="958" y2="1496" stroke="#7c3aed" stroke-width="1.3" marker-end="url(#arc)" stroke-dasharray="3 2"/>
+<text x="964" y="1500" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.4" fill="#1f2937" font-weight="400" text-anchor="start">caller (lr)</text>
+<text x="1100" y="1493" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.6" fill="#166534" font-weight="700" text-anchor="start">heap=0（malloc/free 桩调用即失败）</text>
+<text x="1100" y="1509" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="8.8" fill="#6b7280" font-weight="400" text-anchor="start">静态 .bss：entry_bootstrap 0x24000CD4（S2 前）+ system TCB 0x24000D58</text>
+</svg>

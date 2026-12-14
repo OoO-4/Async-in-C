@@ -254,7 +254,7 @@ def memory_snapshots():
             ],
         },
         {
-            "title": "AsyncFast：新执行流在 Shared Stack（wrapper 是 caller；TCB 在 wrapper）",
+            "title": "AsyncFast（heap 模式对照）：新执行流在 Shared Stack（wrapper 是 caller；TCB 在 wrapper）",
             "sub": "AsyncFastTaskStartup 是共享栈新执行流根：wrapper 40B（TCB32+保存8）→ outer 112 → inner 144 → helper 40；红=当前 FP 帧",
             "ay": 822, "panel": 806,
             "heap": f_heap, "stack": f_stack, "foot": f_foot, "caller": F_CALLER,
@@ -380,6 +380,192 @@ def memory_snapshots():
     s.text(1050, ly + 22, "静态 BSS：async_kernel + system TCB 0x24010E78 / 0x24010F48", size=10, weight="700", fill="#5b21b6")
     s.text(1050, ly + 38, "entry=AsyncTaskStartup 8B；wrapper=AsyncFastTaskStartup(TCB32+保存8)；无堆见 heap-less", size=9.2, fill=MUTED)
     s.finish(OUT / "memory-snapshots.svg")
+
+
+def shared_stack_noheap():
+    """No-heap shared-stack multi-frame flow with explicit SP/FP/stack_base and FP/caller chains."""
+    s = Svg(1880, 1540, "共享栈多活跃帧：无堆方案（wrapper → entry → outer → inner → helper，S0–S11 实测）",
+            "地址真实；上排进入/调用→，下排返回/退出←；红框=当前 FP 帧；紫虚线=caller；帧右侧 FP=该帧底部；当前 SP/FP 指向当前帧底（r7=sp）；stack_base=最内层 AsyncFast 边界；heap=0")
+    x0, colw, step = 30, 290, 306
+    top_y, bot_y, col_h = 112, 690, 520
+    stack_top = top_y + 52
+    scale = 0.85
+    TOP_ADDR = 0x24080000
+    BASE_ADDR = 0x2407FFC8
+
+    FRAMES = {
+        "main": (0x2407FFE8, 0x24080000, "main 24", 0x2407FFE8, "main"),
+        "mainbase": (0x2407FFC8, 0x24080000, "main/start 56", None, "main"),
+        "system": (0x2407FFB8, 0x2407FFC8, "system 16", 0x2407FFB8, "sys"),
+        "wrapper": (0x2407FFA0, 0x2407FFC8, "wrapper+TCB 40", 0x2407FFA0, "wrap"),
+        "entry": (0x2407FF70, 0x2407FFA0, "entry 48", 0x2407FF70, "ff"),
+        "outer": (0x2407FF00, 0x2407FF70, "outer 112", 0x2407FF00, "ff"),
+        "inner": (0x2407FE70, 0x2407FF00, "inner 144", 0x2407FE70, "ff"),
+        "helper": (0x2407FE48, 0x2407FE70, "helper 40", 0x2407FE48, "helper"),
+    }
+    STYLE = {
+        "main": ("#e2e8f0", "#94a3b8", None),
+        "sys": ("#ede9fe", "#7c3aed", None),
+        "wrap": ("#fde68a", "#d97706", None),
+        "ff": (FFRAME_BG, FFRAME_BD, None),
+        "helper": ("#e0e7ff", "#4f46e5", None),
+        "red": ("#f8cecc", "#b85450", None),
+    }
+    VISIBLE = {
+        "S0": ["main"],
+        "S1": ["mainbase", "system"],
+        "S2": ["mainbase", "wrapper", "entry"],
+        "S3": ["mainbase", "wrapper", "entry", "outer"],
+        "S4": ["mainbase", "wrapper", "entry", "outer", "inner"],
+        "S5": ["mainbase", "wrapper", "entry", "outer", "inner", "helper"],
+        "S6": ["mainbase", "wrapper", "entry", "outer", "inner"],
+        "S7": ["mainbase", "wrapper", "entry", "outer", "inner"],
+        "S8": ["mainbase", "wrapper", "entry", "outer", "inner"],
+        "S9": ["mainbase", "wrapper", "entry", "outer"],
+        "S10": ["mainbase", "wrapper", "entry"],
+        "S11": ["mainbase", "system"],
+    }
+    ACTIVE = {"S0": "main", "S1": "system", "S2": "entry", "S3": "outer", "S4": "inner",
+              "S5": "helper", "S6": "inner", "S7": "inner", "S8": "inner",
+              "S9": "outer", "S10": "entry", "S11": "system"}
+    DATA = {
+        "S0":  (0x2407FFE8, 0x2407FFE8, 0,          0,           "root: main；heap 0"),
+        "S1":  (0x2407FFB8, 0x2407FFB8, 0x2407FFC8, 0x24000D58,  "root: system；entry_bootstrap 静态"),
+        "S2":  (0x2407FF70, 0x2407FF70, 0x2407FF70, 0x2407FFA0,  "链: entry→wrapper (root)"),
+        "S3":  (0x2407FF00, 0x2407FF00, 0x2407FF00, 0x2407FFA0,  "链: outer→entry→wrapper"),
+        "S4":  (0x2407FE70, 0x2407FE70, 0x2407FE70, 0x2407FFA0,  "链: inner→outer→entry→wrapper"),
+        "S5":  (0x2407FE48, 0x2407FE48, 0x2407FE70, 0x2407FFA0,  "链: helper→inner→outer→entry→wrapper"),
+        "S6":  (0x2407FE70, 0x2407FE70, 0x2407FE70, 0x2407FFA0,  "链: inner→outer→entry→wrapper"),
+        "S7":  (0x2407FE70, 0x2407FE70, 0x2407FE70, 0x2407FFA0,  "链: inner→outer→entry→wrapper; wait"),
+        "S8":  (0x2407FE70, 0x2407FE70, 0x2407FE70, 0x2407FFA0,  "链: inner→outer→entry→wrapper; resume"),
+        "S9":  (0x2407FF00, 0x2407FF00, 0x2407FF00, 0x2407FFA0,  "链: outer→entry→wrapper"),
+        "S10": (0x2407FF70, 0x2407FF70, 0x2407FF70, 0x2407FFA0,  "链: entry→wrapper"),
+        "S11": (0x2407FFB8, 0x2407FFB8, 0x2407FFC8, 0x24000D58,  "root: system；wrapper/TCB 已回收"),
+    }
+    CALLER = {"entry": "wrapper", "outer": "entry", "inner": "outer", "helper": "inner"}
+
+    def y_of(addr):
+        return stack_top + (TOP_ADDR - addr) * scale
+
+    def draw_col(x, y, key, title):
+        sp, fp, sb, tcb, chain = DATA[key]
+        s.rect(x, y, colw, col_h, fill="#ffffff", stroke="#94a3b8", rx=8)
+        s.text(x + 10, y + 18, title, size=11.6, weight="700")
+        # address axis top
+        s.text(x + 4, stack_top + (y - top_y) - 1, "24080000", size=7.5, mono=True, fill=MUTED)
+        pos = {}
+        for fid in VISIBLE[key]:
+            low, high, name, faddr, kind = FRAMES[fid]
+            fy = y_of(high) + (y - top_y)
+            fh = (y_of(low) - y_of(high))
+            fill, stroke, dash = STYLE[kind]
+            sw = 1.2
+            if fid == ACTIVE[key]:
+                fill, stroke, dash = STYLE["red"]
+                sw = 2.0
+            s.rect(x + 104, fy, 76, fh, fill=fill, stroke=stroke, rx=3, dash=dash, sw=sw)
+            s.text(x + 188, fy + fh / 2 - 1, name, size=8.0, weight="700")
+            if faddr is not None:
+                s.text(x + 188, fy + fh / 2 + 9, "FP 0x%08X" % faddr, size=7.4, mono=True, fill=MUTED)
+            elif fid == "mainbase":
+                s.text(x + 188, fy + fh / 2 + 9, "base 0x2407FFC8", size=7.4, mono=True, fill=MUTED)
+            pos[fid] = (fy, fh)
+
+        # caller arrows (all point upward here: caller frames are above callee frames)
+        for src, dst in CALLER.items():
+            if src not in pos or dst not in pos:
+                continue
+            sy0, sh0 = pos[src]
+            dy0, dh0 = pos[dst]
+            ax = x + 112
+            s.arrow(ax, sy0 + sh0 / 2, ax, dy0 + dh0 / 2, color="#7c3aed", marker="arc", dash="3 2", sw=1.3)
+
+        # stack_base line (green dashed) when it differs from current SP/FP; label it
+        if sb:
+            ysb = y_of(sb) + (y - top_y)
+            s.raw(f'<line x1="{x + 100}" y1="{ysb:.1f}" x2="{x + 184}" y2="{ysb:.1f}" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>')
+            if sb != sp:
+                s.text(x + 4, ysb + 3, "%08X" % sb, size=7.2, mono=True, fill="#15803d")
+                s.text(x + 62, ysb - 2, "sb", size=7.6, weight="700", fill="#15803d")
+
+        # current SP and FP markers (in this build r7 == sp at snapshots, both point to the same address)
+        ysp, yfp = y_of(sp) + (y - top_y), y_of(fp) + (y - top_y)
+        s.text(x + 4, ysp + 3, "%08X" % sp, size=7.6, mono=True, fill="#1d4ed8")
+        s.text(x + 60, ysp - 3, "SP", size=7.4, weight="700", fill="#1d4ed8")
+        s.text(x + 60, ysp + 9, "FP", size=7.4, weight="700", fill="#b91c1c")
+        s.arrow(x + 84, ysp - 2, x + 102, ysp, color="#1d4ed8", marker="arb", sw=1.2)
+        s.arrow(x + 84, ysp + 8, x + 102, ysp, color="#b91c1c", marker="arr", sw=1.2)
+        s.raw(f'<line x1="{x + 102}" y1="{yfp:.1f}" x2="{x + 182}" y2="{yfp:.1f}" stroke="#b91c1c" stroke-width="1.2"/>')
+
+        # footer
+        yy = y + 450
+        s.text(x + 8, yy, "SP=0x%08X  FP=0x%08X" % (sp, fp), size=8.3)
+        s.text(x + 8, yy + 16, "sb=0x%08X  TCB=0x%08X" % (sb, tcb) if sb and tcb else
+               ("sb=0x%08X  TCB=system" % sb if sb else "sb=—  TCB=—"), size=8.1, fill=MUTED)
+        s.text(x + 8, yy + 32, chain, size=8.0, fill="#334155")
+
+    top = [("S0", "S0 main 启动前"), ("S1", "S1 system LoopHook"), ("S2", "S2 entry 入口"),
+           ("S3", "S3 outer 入口"), ("S4", "S4 inner 入口"), ("S5", "S5 helper 内部")]
+    top_events = ["启动调度 / LoopHook", "bootstrap→wrapper TCB", "entry 调用 outer", "outer 调用 inner", "inner 调用 helper"]
+    bot = [("S6", "S6 helper 返回", 5), ("S7", "S7 inner 挂起前", 4), ("S8", "S8 inner 恢复", 3),
+           ("S9", "S9 inner 返回→outer", 2), ("S10", "S10 outer 返回→entry", 1), ("S11", "S11 退出后 system", 0)]
+    bot_events = ["inner 挂起前", "Async_Yield / 恢复", "inner 返回", "outer 返回", "entry 返回 / wrapper 退出"]
+
+    s.rect(18, 96, 1844, 1166, fill="#ffffff", stroke="#cbd5e1", rx=14)
+    for i, (key, title) in enumerate(top):
+        x = x0 + i * step
+        if i < len(top) - 1:
+            s.arrow(x + colw + 2, 100, x + step - 2, 100, color="#475569", marker="ar", sw=1.7)
+            s.text(x + colw + 10, 88, top_events[i], size=9.4, fill="#334155", anchor="middle")
+        draw_col(x, top_y, key, title)
+
+    # down arrow S5 -> S6
+    lx = x0 + 5 * step
+    dcx = lx + colw / 2
+    s.arrow(dcx, top_y + col_h + 3, dcx, bot_y - 3, color="#475569", marker="ar", sw=1.7)
+    s.text(dcx + 10, (top_y + col_h + bot_y) / 2 + 2, "helper 返回", size=10.2, fill="#334155")
+
+    for key, title, idx in bot:
+        x = x0 + idx * step
+        draw_col(x, bot_y, key, title)
+        if idx > 0:
+            xc1 = x + colw / 2
+            xc2 = x - step + colw / 2
+            s.arrow(xc1 - 8, bot_y + col_h + 20, xc2 + 8, bot_y + col_h + 20, color="#475569", marker="ar", sw=1.7)
+            s.text((xc1 + xc2) / 2, bot_y + col_h + 37, bot_events[5 - idx], size=9.4, fill="#334155", anchor="middle")
+
+    # explanation panel
+    sy = 1274
+    s.rect(30, sy, 1820, 188, fill="#f8fafc", stroke="#cbd5e1", rx=9)
+    s.text(46, sy + 26, "共享栈如何容纳多个活跃帧（无堆方案实测）", size=13, weight="700")
+    s.lines(46, sy + 48, [
+        "FP/SP：每个函数序言把 r7 指向本帧底部；快照处 SP=FP=当前帧底（r7=sp）；调用时 SP 向下增长，返回时逐层回弹。",
+        "帧连续：main/start 56 → wrapper 40（TCB32+保存8）→ entry 48 → outer 112 → inner 144；helper 40 在 stack_base 之下。",
+        "S5 FP 链：helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0（每帧 saved r7 指向 caller 帧底）。",
+        "stack_base：entry 0x2407FF70 → outer 0x2407FF00 → inner 0x2407FE70；helper 期间保持 0x2407FE70，SP/FP=0x2407FE48（低于 sb 40 B）；返回后恢复。",
+        "无堆：heap=0；S1 静态 entry_bootstrap 0x24000CD4 → S2 wrapper 栈 TCB 0x2407FFA0；S11 退出回 system；system TCB 0x24000D58；无临时 TCB/free。",
+    ], size=10.6, lh=20)
+
+    # legend
+    ly = 1472
+    s.rect(30, ly, 1820, 48, fill="#ffffff", stroke="#cbd5e1", rx=9)
+    items = [("main/start", "main"), ("system", "sys"), ("wrapper+TCB", "wrap"), ("Fast 帧", "ff"),
+             ("helper", "helper"), ("活跃 FP", "red")]
+    lx = 46
+    for lab, kind in items:
+        fill, stroke, dash = STYLE[kind]
+        s.rect(lx, ly + 17, 20, 14, fill=fill, stroke=stroke, rx=3, dash=dash, sw=1.2)
+        s.text(lx + 26, ly + 28, lab, size=9.4)
+        lx += 142 if len(lab) > 8 else 120
+    # sb line sample
+    s.raw(f'<line x1="{lx}" y1="{ly + 24}" x2="{lx + 26}" y2="{ly + 24}" stroke="#15803d" stroke-width="1.6" stroke-dasharray="4 2"/>')
+    s.text(lx + 32, ly + 28, "stack_base", size=9.4)
+    lx += 120
+    s.arrow(lx, ly + 24, lx + 28, ly + 24, color="#7c3aed", marker="arc", dash="3 2", sw=1.3)
+    s.text(lx + 34, ly + 28, "caller (lr)", size=9.4)
+    s.text(1100, ly + 21, "heap=0（malloc/free 桩调用即失败）", size=9.6, weight="700", fill="#166534")
+    s.text(1100, ly + 37, "静态 .bss：entry_bootstrap 0x24000CD4（S2 前）+ system TCB 0x24000D58", size=8.8, fill=MUTED)
+    s.finish(OUT / "shared-stack-noheap.svg")
 
 
 def heap_less():
@@ -564,6 +750,7 @@ def api_decision():
 
 if __name__ == "__main__":
     memory_snapshots()
+    shared_stack_noheap()
     task_timeline()
     heap_less()
     api_decision()

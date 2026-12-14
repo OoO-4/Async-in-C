@@ -9,7 +9,7 @@
 **项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 
-> 图解：实测内存快照、任务时间轴、无堆模型、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
+> 图解：实测内存快照、共享栈多活跃帧（无堆）、任务时间轴、无堆模型、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
 `v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
@@ -93,9 +93,32 @@ S10 是 inner 即将挂起前的快照。
 AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helper SP 0x2407FE78；
 `stack_base` 前/后均为 0x2407FFC8。完整 S0–S12 表见
 [examples/bench/h750_memflow/RESULT.md](examples/bench/h750_memflow/RESULT.md)；
-无堆/静态区见 §4.1 与 [DIAGRAMS.md](docs/DIAGRAMS.md)。
 
-### 2.2 任务模型时间轴（创建 / 调度 / 等待）
+> 注：这里 AsyncFast 组是 **heap 模式对照**（control 的 heap 帧 + S4 临时 TCB）；**共享栈如何同时保持多个活跃帧** 以无堆方案为例见 §2.2。
+
+### 2.2 共享栈多活跃帧：无堆方案
+
+![共享栈多活跃帧：无堆方案](docs/images/shared-stack-noheap.svg)
+
+无堆（`ASYNC_ENABLE_HEAP=0`）下，`Async_Start(entry)` 用内部静态 `entry_bootstrap` 启动，
+入口 wrapper（`AsyncFastTaskStartup`）把 TCB 迁到共享栈；随后同一任务内直接嵌套
+`entry → outer → inner → helper`，5 个活跃帧同时留在共享栈上，heap 全程为 0。
+
+- **SP/FP**：每个函数序言把 r7 指向本帧底部；快照处 `SP=FP=当前帧底`（本例 `r7=sp`）。
+  图中标注当前 SP/FP 地址，且每帧右侧写 `FP=该帧底部`；S5 FP 链：
+  `helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0`。
+- **帧布局**：main/start 56 → wrapper 40（TCB32+保存8）→ entry 48 → outer 112 → inner 144；
+  helper 40 在 `stack_base` 之下。S5 `stack_base=inner FP 0x2407FE70`，helper `SP/FP=0x2407FE48`
+  （低于 sb 40 B），返回后恢复；`stack_base` 随最内层 AsyncFast 作用域移动：
+  entry `0x2407FF70` → outer `0x2407FF00` → inner `0x2407FE70`。
+- **无堆/静态区**：S1 静态 `entry_bootstrap`（0x24000CD4）→ S2 wrapper 栈 TCB（0x2407FFA0）；
+  S11 entry 返回、wrapper 退出后回到 system，wrapper/entry 帧与栈 TCB 回收；system TCB 0x24000D58；
+  全程无 heap、无临时 TCB、无 `free`。
+- 复现：`./examples/bench/h750_shared_noheap/run.ps1`；数据见
+  [examples/bench/h750_shared_noheap/RESULT.md](examples/bench/h750_shared_noheap/RESULT.md)。
+  没有堆时仍要求 AsyncFast 的进入/退出 LIFO（本例为单链嵌套）；`-NoHeap` QEMU 回归见 §4.1。
+
+### 2.3 任务模型时间轴（创建 / 调度 / 等待）
 
 ![任务模型时间轴](docs/images/task-timeline.svg)
 
@@ -112,7 +135,7 @@ AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helpe
 - 链式/交替流程数据（N=4）：Async heap 984/stack 176；AsyncFast heap 192/stack 872；
   2N 交替 peak 992/stack 904；详见 `RAM_REPORT.md` §4.0/§4.3。
 
-### 2.3 前后对照（S3 → S12）
+### 2.4 前后对照（S3 → S12）
 
 | 点 | Async heap / 活跃链 | AsyncFast heap / 活跃链 |
 | --- | --- | --- |
@@ -127,7 +150,7 @@ AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helpe
 详细内存动作与任务流程见 [DIAGRAMS.md](docs/DIAGRAMS.md)；旧的高层内存图/生命周期图/链式图
 已由上面的实测快照与时间轴替换。
 
-### 2.4 图解：怎么选 API
+### 2.5 图解：怎么选 API
 
 ![API 选择流程](docs/images/api-decision.svg)
 
@@ -327,6 +350,7 @@ QEMU 无堆回归：
 | RAM 水位线/交替 | `./examples/bench/h750_ram/run.ps1` | PASS：持久/同时挂起交替，理论一致 |
 | Async/AsyncFast 同功能 A/B | `./examples/bench/h750_chain/run.ps1` | PASS：仅帧位置差异（heap vs stack） |
 | 实测内存快照/时间轴 | `./examples/bench/h750_memflow/run.ps1` | PASS：Async/Fast 各 S0–S12，mismatch=0 |
+| 无堆共享栈多活跃帧 | `./examples/bench/h750_shared_noheap/run.ps1` | PASS：S0–S11，heap=0、FP 链/stack_base 实测，mismatch=0 |
 | TCM/ITCM/跳板 | `./examples/bench/h750_stack/run.ps1` | PASS：AXI/DTCM/StaticTcm/CodeItcm |
 | 新旧定时器队列 | `./examples/bench/h750_timer/run.ps1` | PASS：4 组合独立重测 |
 | 内部 Flash 运行 | `./examples/bench/h750_flash/run.ps1` | PASS：镜像保留，不改选项字节 |
