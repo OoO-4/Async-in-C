@@ -1,6 +1,6 @@
 # Examples / test samples
 
-本目录放 v0.2 的可运行测试样例。真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash）。
+本目录放 v0.2.9 的可运行测试样例。除 `h750_flash` 外，真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash）。
 
 ## `bench/h750` — Async DWT 基准
 
@@ -12,7 +12,7 @@
 
 ## `bench/h750_ram` / `freertos_h750_ram` — RAM 水位线对比
 
-- `h750_ram` 支持 `-Fast`：Async 自动堆帧 vs AsyncFast 共享栈；
+- `h750_ram` 支持 `-Fast`（AsyncFast 共享栈）与 `-Alternate`（同时挂起交替）；
 - 任务数量/深度/体型参数化；`run.ps1 -TaskCount N -TaskDepth D -TaskSize S [-Fast]`；
 - FreeRTOS 用 `xTaskCreate` 私有栈 + heap_4，测 heap 已用和
   `uxTaskGetStackHighWaterMark`；
@@ -36,28 +36,39 @@
 ## `bench/h750_flash` — Flash 简单运行测试
 
 - 代码/向量表在内部 Flash 0x08000000，栈/结果在 AXI SRAM；
-- 运行 `run.ps1` 自动备份原 Flash、编程、运行、读取结果并写回备份；
+- 运行 `run.ps1` 通过 GDB 编程 Flash、运行并读取结果；**不还原 Flash**，不操作选项字节；
 - 实测 `magic=0x464C4153`，CFSR=0，yields=10，waiter/notify 完成。
 
 ## 64 MHz 实测摘要
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 任务切换（每 Yield） | 191 / 62 | 350 / 91 |
-| 条件等待唤醒 | 2048 / 836 | 3670 / 1849 |
-| 延时等待 2ms | 129345 / 128512 | 127933 / 127960 |
-| 组合等待 1ms+10ms | 68054 / 65616 | 63176 / 63607 |
+| 任务切换（每 Yield） | 187 / 61 | 350 / 91 |
+| 条件等待唤醒 | 1861 / 763 | 3670 / 1849 |
+| 延时等待 2ms | 129368 / 128512 | 127933 / 127960 |
+| 组合等待 1ms+10ms | 67914 / 65464 | 63176 / 63607 |
 
-2ms 延时抖动（8 次 min/max）：Async 129415/129465（Cache 关）、128508/128572（Cache 开）。
+2ms 延时抖动（8 次 min/max）：Async 129255/129411（Cache 关）、128495/128526（Cache 开）。
 
 ## 480 MHz 实测摘要
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 任务切换（每 Yield） | 346 / 64 | 526 / 90 |
-| 条件等待唤醒 | 3217 / 872 | 5511 / 1984 |
-| 延时等待 2ms | 962378 / 960526 | 959874 / 959969 |
-| 组合等待 1ms+10ms | 486608 / 481612 | 478751 / 479608 |
+| 任务切换（每 Yield） | 342 / 67 | 526 / 90 |
+| 条件等待唤醒 | 3013 / 835 | 5511 / 1984 |
+| 延时等待 2ms | 962078 / 960526 | 959874 / 959969 |
+| 组合等待 1ms+10ms | 486172 / 481611 | 478751 / 479608 |
+
+## TCM / ITCM 实测（64 MHz，cycles，Cache 关/开）
+
+| 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
+| --- | --- | --- | --- | --- |
+| AXI 代码 + AXI 栈/静态 | 235 / 69 | 413 / 129 | 1844 / 755 | 0 / 91 |
+| ITCM 代码 + AXI 栈/静态 | 136 / 71 | 316 / 131 | 1198 / 731 | 0 / 92 |
+| ITCM 代码 + DTCM 栈 | 148 / 74 | 213 / 127 | 1001 / 733 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 74 | 127 / 127 | 727 / 727 | 0 / 0 |
+
+详见 [examples/bench/h750_stack/RESULT.md](bench/h750_stack/RESULT.md)。
 
 ## 软件定时器（独立固件 `h750_timer`，32 节点，8 轮平均，64 MHz）
 

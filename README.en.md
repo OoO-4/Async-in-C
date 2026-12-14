@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.9 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.9 (`v0.2`/`main`; `refactor/v2.3` is a historical development branch).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -62,7 +62,7 @@ port/host/       host port for unit tests
 tests/host/      219 host checks
 tests/compile/   GCC matrix 35/35; Zig/clang matrix 30/30 (compile-only)
 tests/qemu/      board harness / scheduler+waits runtime test (GCC) / timestamp race
-examples/bench/  STM32H750 DWT benchmarks: Async v2.3 vs FreeRTOS same logic
+examples/bench/  STM32H750 DWT benchmarks: Async v0.2 vs FreeRTOS same logic
 third_party/     vendored FreeRTOS-Kernel subset (MIT) for comparison
 legacy/          v1 sources for reference
 ```
@@ -130,10 +130,14 @@ will be overwritten while suspended.
 | HW Async (STM32H750) | `examples\bench\h750\run.ps1` | PASS: cache on/off, four wait classes, timestamp |
 | HW FreeRTOS same logic | `examples\bench\freertos_h750\run.ps1` | PASS: same four wait classes |
 | HW debug | `tools\debug-h750.ps1` | PASS |
+| RAM watermark / alternating | `examples\bench\h750_ram\run.ps1` | PASS: persistent and simultaneous suspend/exit |
+| TCM/ITCM/trampoline | `examples\bench\h750_stack\run.ps1` | PASS: AXI/DTCM/StaticTcm/CodeItcm |
+| Old/new timer queue | `examples\bench\h750_timer\run.ps1` | PASS: 4 isolated combinations |
+| Internal flash run | `examples\bench\h750_flash\run.ps1` | PASS: image left, option bytes untouched |
 
 ### 5.1 RAM/ROM footprint (RAM-loaded ELFs, 16 KiB heap, Cortex-M7)
 
-| Item | Async v2.3 | FreeRTOS same logic |
+| Item | Async v0.2 | FreeRTOS same logic |
 | --- | --- | --- |
 | `.text` | 6572 B | 6388 B |
 | `.data` | 4 B | 12 B |
@@ -149,7 +153,7 @@ Notify wake 1861/763; WaitFor(2 ms) 129368/128512; combined wait 67914/65464.
 FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
 `vTaskDelay(2 ms)` 127933/127960; combined wait 63176/63607. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
 deadline earlier than the next tick triggers a busy-wait, so a 2 ms request measures ~2.02 ms; FreeRTOS `vTaskDelay` uses integer tick counts. This is a timing-semantics difference, not CPU overhead.
-### 5.3 2..10 tasks yielding concurrently (v0.2.2 data; cycles per switch)
+### 5.3 2..10 tasks yielding concurrently (v0.2.9 data; cycles per switch)
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |
@@ -169,6 +173,27 @@ switch to lower-priority tasks. DTCM shared-stack and nested trampoline tests ar
 
 Most hardware benchmarks are RAM-loaded; `examples/bench/h750_flash` programs internal flash and leaves its test image in place (option bytes untouched).
 
+### 5.4 TCM / ITCM tests (64 MHz, cycles, cache off/on)
+
+| Configuration | Fast Yield | Async entry+exit | Nested trampoline | Maintain |
+| --- | --- | --- | --- | --- |
+| AXI code + AXI stack/static | 235 / 69 | 413 / 129 | 1844 / 755 | 0 / 91 |
+| ITCM code + AXI stack/static | 136 / 71 | 316 / 131 | 1198 / 731 | 0 / 92 |
+| ITCM code + DTCM stack | 148 / 74 | 213 / 127 | 1001 / 733 | 0 / 0 |
+| ITCM code + DTCM stack/static | 74 / 74 | 127 / 127 | 727 / 727 | 0 / 0 |
+
+### 5.5 Old vs new timer queue (isolated firmware, 32 nodes, 8 reps)
+
+| Operation | Old off/on | New off/on |
+| --- | --- | --- |
+| Insert | 36 / 18 | 94 / 29 |
+| Remove | 125 / 44 | 647 / 245 |
+| Expire | 315 / 125 | 45 / 18 |
+| NextDeadline | 741 / 283 | 52 / 19 |
+
+The old integrated anomaly is resolved by the isolated firmware; Cache on is faster for both.
+See `examples/bench/h750_timer/README.md`.
+
 ## 6. Timestamp: lock-free 3-domain multi-read
 
 Long-term bits[63:32], software-fast bits[31:16], hardware bits[15:0]. No interrupt masking:
@@ -182,13 +207,16 @@ fractional time; otherwise fall back to the newest tick start (<1 ms, never back
    compile only, runtime unsupported. `AsyncFast` is not runtime-verified with clang/Zig;
 2. `Async` performs one malloc/free + frame copy per function entry/exit; avoid high-frequency
    nested async calls where the overhead matters;
-3. `AsyncFast` requires inner-first exit order; an outer fast task may run/suspend while
-   inner is alive, but must not return before it. Waiting on an event that only an outer
-   fast task can produce may deadlock (inherent to the shared-stack model);
+3. `AsyncFast` requires inner-first exit order; an outer fast task may run/suspend/block while
+   inner is alive, but must not return before it. Wait relations must let the inner task exit;
+   otherwise it deadlocks. The system task also runs at the current stack_base, so it does not
+   overwrite suspended fast frames;
 4. No frame overflow/watermark detection; `Async` frame size is measured from actual entry stack
    usage;
 5. Static task API changed to `Async_TaskCreateStatic(storage, fn)` (no private stack);
 6. No priorities/tickless/semaphores, no CI/static analysis; `legacy/` pending cleanup;
+8. TCM/ITCM capacity is limited (DTCM 128 KiB, ITCM 64 KiB); moving statics/heap to DTCM or
+   code to ITCM requires stack/data budget checks (~66 KiB .bss and ~5.2 KiB code here);
 7. The old `examples/STM32H750VBTX` example still uses the v1 API.
 
 ## 8. Development and testing
@@ -207,8 +235,8 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tools\debug-h750.ps1
 ```
 
-Branches: `v0.2` (relatively stable, v0.2.2); `v0.1`/`main` (v1 principle experiment);
-`refactor/v2.3` points to the same commit as v0.2 (development line); `refactor/v2.2`/`refactor/v2` (historical experiments).
+Branches: `v0.2`/`main` (relatively stable, v0.2.9); `v0.1` (v1 principle experiment);
+`refactor/v2.3` is a development-line branch; the current stable line is `v0.2`/`main` (v0.2.9).
 
 ## 9. License
 

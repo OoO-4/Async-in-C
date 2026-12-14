@@ -1,4 +1,4 @@
-# FreeRTOS RAM 占用对比测试
+# FreeRTOS RAM 占用对比测试（v0.2.9 重测）
 
 - heap_4，`configTOTAL_HEAP_SIZE = 64 KiB`；
 - 每个 worker 用 `xTaskCreate` 私有栈：

@@ -5,6 +5,10 @@
 >
 > 相关：[README](../README.md) · 安装脚本 [tools/install-tools.mjs](../tools/install-tools.mjs) ·
 > 真机调试脚本 [tools/debug-h750.ps1](../tools/debug-h750.ps1)
+>
+> **数据版本说明**：当前版本 `v0.2.9`。§9–§17 保留当时的调试记录与数据，
+> 其中的旧数值（如 2021 µs、2043/822、233/68）为历史快照；当前完整数据见 README、
+> `docs/VERIFY_v0.2.9.md`、`examples/bench/*/RESULT.md` 与 §18。
 
 ---
 
@@ -560,3 +564,26 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - fast 任务内部允许挂起/执行/阻塞交错；FP 指向自身持久帧，SP 位于当前栈顶边界。
 - 进入/退出顺序仍由 `Async_CoroutineExitFast` 检查；外层提前返回会 panic。
 - QEMU 回归：inner 挂起时 outer 运行 4 次、局部 guard 保持；H750 AXI/DTCM/RAM/Flash 回归 PASS。
+
+
+## 18. v0.2.7–v0.2.9 当前状态（2026-12-14）
+
+- 测试/文档：`docs/TEST_AUDIT.md`（非最新数据审计、旧定时器异常关闭）、
+  `docs/RAM_REPORT.md`（同时挂起交替、RAM 理论）、`docs/VERIFY_v0.2.9.md`。
+- Async/AsyncFast 同时挂起交替：
+  - 先建 N 个 Fast 嵌套链，再在边界下建 N 个 Async；2N 任务同时挂起；
+  - F0 非 FIFO 先运行不退出；A0/F_last/A1/F_last-1 交替退出；
+  - 修复系统任务覆盖 Fast 帧（system 也切到当前 stack_base；栈顶 Fast 恢复保存的 SP）；
+  - 验收：current 回基线、peak 与理论一致、stack_base 恢复、两轮栈高水位相同，mismatch=0。
+- TCM/ITCM（`examples/bench/h750_stack`）：
+  - 代码/向量可放 ITCM（`-CodeItcm`，约 5.2 KiB/64 KiB），静态变量/heap 可放 DTCM（`-StaticTcm`）；
+  - Cache 关：AXI 代码 235/413/1844 → ITCM+AXI 136/316/1198 → ITCM+DTCM+静态 74/127/727
+    （Yield / Async 帧入口+出口 / 跳板，cycles）；全 TCM 时 Cache 开/关相同；
+  - 跳板维护：AXI+D-Cache 91/92 cycles；DTCM/ITCM 0。
+- 旧/新定时器独立基准 `examples/bench/h750_timer`（每次单 Cache 状态）：
+  - 旧队列：插入 36/18、删除 125/44、到期 315/125、NextDeadline 741/283；
+  - 新队列：插入 94/29、删除 647/245、到期 45/18、NextDeadline 52/19（Cache 关/开）；
+  - Cache 开对两者都更快；旧集成“Cache 开慢 5–6 倍”异常关闭。
+- Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
+- 当前测试回归：host 219、GCC 35/35、Zig 30/30、QEMU lib/time、H750 Async/FreeRTOS 64/480、
+  RAM 矩阵、TCM/ITCM、旧/新定时器均 PASS。
