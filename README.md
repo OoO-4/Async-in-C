@@ -76,7 +76,7 @@ legacy/          v1 实现（参考用，待移除）
   帧指针寻址，clang/Zig 不提供该保证；
 - `AsyncFast` 不迁移帧，但仍建议用 GCC 验证；
 - `Async_TaskCreate` 只需提供 `malloc/free`；`Async_TaskCreateFast` 在入口 wrapper 栈帧放 TCB；`Async_TaskCreateStatic` 只需静态 TCB 存储，
-  不再需要私有栈。
+  不再需要私有栈；完全无堆时用 `Async_TaskCreateFastStatic` + `Async_TaskCreateStatic`（见 §4.1）。
 
 ```c
 #include "async/async.h"
@@ -117,11 +117,33 @@ static AsyncTcbStorage tcb;
 Async_TaskCreateStatic(&tcb, task_fn);
 ```
 
+### 4.1 完全无堆（`ASYNC_ENABLE_HEAP=0`）
+
+`ASYNC_ENABLE_HEAP=0` 时不允许任何 `malloc/free`，但仍可运行 AsyncFast：
+
+- `Async_Start(entry)`：用内部静态 bootstrap TCB 启动入口；入口 wrapper 把 TCB 迁到入口栈帧；
+- `Async_TaskCreateFastStatic(&bootstrap, fn)`：无堆快速任务；bootstrap 静态 TCB 仅用于启动前，
+  任务开始后 TCB 在入口 wrapper 栈帧，bootstrap 可复用；
+- `Async_TaskCreateStatic(&tcb, fn)`：静态 TCB 任务；
+- `Async_TaskCreate` / `Async_TaskCreateFast` 返回错误（不分配）；`Async` 帧迁移不可用；
+- 入口/任务函数应为 `AsyncFast`、普通返回函数或裸汇编入口；AsyncFast 仍须满足 LIFO；不要用多个同级快
+  速任务同时挂起（需改成链式嵌套或逐个创建/等待）。
+
+QEMU 无堆回归：
+
+```powershell
+.\tests\qemu\an385_lib\run.ps1 -NoHeap
+# NOHEAP-START / NOHEAP-PASS done=4 yields=15
+```
+
+测试中 `malloc/free` 被调用会立即失败；覆盖静态入口 bootstrap、入口 wrapper TCB、
+`Async_TaskCreateFastStatic`、`Async_TaskCreateStatic`，以及一个裸汇编任务入口（`naked_task`），全部无堆完成。
+
 ## 5. 接口清单
 
 | 分组 | 接口 |
 | --- | --- |
-| 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateFast`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic`、`Async_GetDebugInfo` |
+| 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateFast`、`Async_TaskCreateFastStatic`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic`、`Async_GetDebugInfo` |
 | 协程 | `Async`/`AsyncFast`/`AsyncEnd`、`Async_Yield`、`Async_YieldMigrate` |
 | 等待/通知 | `AsyncSubject_Init`、`Async_Notify`、`Async_WaitInstall`、`Async_Wait`、`Async_WaitAt`、`Async_WaitFor`、`Async_WaitUninstall` |
 | 时间 | `Async_SetTimebase`、`Async_Now`、`Async_NowBase`/`Async_TimeRecord`、`Async_Decode`、`Async_TimeDecodeSample`、`Async_Ms`、`Async_Us`、`Async_TimeGetStats` |
@@ -151,6 +173,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | QEMU 调度/等待运行（GCC） | `.\tests\qemu\an385_lib\run.ps1` | **PASS**：Yield 并发、Notify、超时、组合等待、静态 TCB、`Async` 帧迁移、`AsyncFast` 嵌套 LIFO、DebugInfo |
 | QEMU 时间戳竞争 | `.\tests\qemu\an385_time\run.ps1` | PASS：约 5000 万次读取，0 回退 |
 | QEMU 板级骨架 | `.\tests\qemu\an385\run.ps1` | PASS |
+| QEMU 完全无堆 | `.\tests\qemu\an385_lib\run.ps1 -NoHeap` | PASS：`NOHEAP-PASS done=4 yields=15`，malloc/free 未调用 |
 | 真机（STM32H750）Async | `.\examples\bench\h750\run.ps1` | PASS：Cache 开/关、四类等待、时间戳 |
 | 真机（STM32H750）FreeRTOS 同逻辑 | `.\examples\bench\freertos_h750\run.ps1` | PASS：同四类等待 |
 | 真机调试 | `.\tools\debug-h750.ps1` | PASS |

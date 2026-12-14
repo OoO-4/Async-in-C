@@ -130,6 +130,7 @@ will be overwritten while suspended.
 | QEMU scheduler+waits (GCC) | `tests\qemu\an385_lib\run.ps1` | **PASS**: concurrent Yield, Notify, timeout, combined wait, static TCB, async frame migration, nested `AsyncFast` LIFO, debug info |
 | QEMU timestamp race | `tests\qemu\an385_time\run.ps1` | PASS: ~44M reads, 0 rollbacks |
 | QEMU board harness | `tests\qemu\an385\run.ps1` | PASS |
+| QEMU fully heap-less | `tests\qemu\an385_lib\run.ps1 -NoHeap` | PASS: `NOHEAP-PASS done=4 yields=15`; malloc/free not called |
 | HW Async (STM32H750) | `examples\bench\h750\run.ps1` | PASS: cache on/off, four wait classes, timestamp |
 | HW FreeRTOS same logic | `examples\bench\freertos_h750\run.ps1` | PASS: same four wait classes |
 | HW debug | `tools\debug-h750.ps1` | PASS |

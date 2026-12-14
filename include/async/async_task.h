@@ -14,6 +14,8 @@
  * @brief 启动调度器（不返回）。
  * @param entry 入口任务：由它创建其余任务后返回即可。
  * @note 调用前需已完成 Async_SetTimebase()；本函数会初始化内核并进入调度循环。
+ * @note `ASYNC_ENABLE_HEAP=0` 时用内部静态 bootstrap + 入口 wrapper 启动 entry；
+ *       entry 应为 AsyncFast 或普通返回函数（Async 帧迁移不可用）。
  */
 void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
 
@@ -38,6 +40,19 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn);
  * @note 仅任务上下文调用；需要 ASYNC_ENABLE_HEAP。
  */
 AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn);
+
+/**
+ * @brief 无堆创建快速任务：用调用者提供的静态 TCB 作为入口迁移前的 bootstrap。
+ *
+ * 任务开始执行时，入口 wrapper 把 bootstrap TCB 迁移到自己的栈帧；任务运行/挂起期间
+ * 使用栈上 TCB，bootstrap 静态存储不再被内核引用（不 free，可在任务开始后复用）。
+ * 全程不调用 malloc/free，适用于 `ASYNC_ENABLE_HEAP=0` 的完全无堆场景。
+ *
+ * @param bootstrap 调用者提供的 bootstrap TCB 存储（生命周期覆盖到任务开始执行）
+ * @param fn 任务函数（AsyncFast、普通返回函数或裸汇编入口；不能是 Async 任务）
+ * @retval ASYNC_OK / ASYNC_ERR_PARAM / ASYNC_ERR_CONTEXT
+ */
+AsyncStatus Async_TaskCreateFastStatic(AsyncTcbStorage *bootstrap, AsyncTaskFn fn);
 
 /**
  * @brief 用调用者提供的静态 TCB 存储创建任务（无堆 TCB；async 帧仍按需堆分配）。

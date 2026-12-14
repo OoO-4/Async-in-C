@@ -599,6 +599,8 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   （每任务一次，32 B），所有嵌套协程层共享；协程宏只定义每层作用域/帧。
 - 任务开始时把临时堆 TCB 迁移到入口 wrapper 并释放；退出在 cleanup 中切走。
 - 普通 `Async_TaskCreate` 仍为堆 TCB；`Async_TaskCreateStatic` 仍为静态 TCB。
+- 完全无堆：`ASYNC_ENABLE_HEAP=0` + `Async_TaskCreateFastStatic` / `Async_TaskCreateStatic`；
+  无堆 `Async_Start` 使用内部静态入口 bootstrap；`tests\qemu\an385_lib\run.ps1 -NoHeap` PASS。
 - 同功能链式 A/B：N=4 size64 Async heap peak 984 / stack 176；AsyncFast heap peak 192 /
   stack 872；AsyncFast heap 只保留创建瞬间 40 B 临时 TCB，帧与 TCB 均在栈。
 - 同时挂起交替：peak 992、stack 904、mismatch=0（理论 `B+N×(136+S)`）。

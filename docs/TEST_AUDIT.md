@@ -122,6 +122,7 @@ Yield 205→166（−19.0%）；Cache 开时与 DTCM-stack/AXI-static 基本一�
 | H750 RAM Async/Fast 持久模式 n4 | Async heap 896/stack160；Fast heap 128/288、stack 192（TCB 已进栈） |
 | **H750 RAM Async/AsyncFast 同时挂起+交替退出** | 新增，全部 mismatch=0（见 §4） |
 | Flash 简单运行 | PASS；最后保留测试镜像，不操作选项字节 |
+| **完全无堆（`-NoHeap`）** | PASS：静态入口 bootstrap、FastStatic、静态 TCB、裸汇编任务入口；malloc/free 未调用（见 §2.6） |
 | **AsyncFast TCB 进栈（v0.2.10）** | 链式/交替/RAM/TCM/ITCM 重跑；全部 mismatch=0（见 §4.0） |
 
 ## 4. 新增交替与 TCM 分析

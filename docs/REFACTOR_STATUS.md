@@ -432,3 +432,15 @@ powershell -File tests\compile\matrix.ps1
 - [x] host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash PASS；v0.2.9 已推送，v0.2.10 本地。
 - 限制：创建瞬间仍分配临时堆 TCB；一次性创建 N 个 Fast 时 heap 峰值仍含 N 个临时 TCB；
   FastCreate 不能用于 Async 任务；AsyncFast 需作为任务函数运行，不能直接当普通函数调用。
+
+
+## 2026-12-14 21:40–22:00（v0.2.10 补充：完全无堆 + FastStatic）
+
+- [x] 新增 `Async_TaskCreateFastStatic(bootstrap, fn)`：静态 bootstrap -> 入口 wrapper 栈帧，
+      全程无 malloc/free；bootstrap 在任务开始后可复用。
+- [x] `ASYNC_ENABLE_HEAP=0` 的 `Async_Start` 使用内部静态入口 bootstrap；入口 wrapper 迁移到
+      入口栈帧；`Async_TaskCreate`/`Async_TaskCreateFast` 返回错误；只允许 AsyncFast/静态 TCB。
+- [x] QEMU 无堆回归 `run.ps1 -NoHeap`：`NOHEAP-PASS done=4 yields=15`；malloc/free 桩被调用即失败；
+      覆盖入口 wrapper、FastStatic、Async_TaskCreateStatic 与裸汇编任务入口（`naked_task`）。
+- [x] 注意：AsyncFast 仍要求 LIFO；无堆测试逐个创建/等待 worker，不用多个同级 fast 同时挂起。
+- [x] 任务入口函数可为裸汇编（`naked_task` 已测）；入口 wrapper 仍为 C（不依赖堆），按许可也可替换为裸汇编。

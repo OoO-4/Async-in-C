@@ -56,6 +56,19 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 | ITCM 代码 + DTCM 栈 | 113/72 | 213/127 | 1010/745 | 0 |
 | ITCM 代码 + DTCM 栈/静态 | 72/72 | 127/127 | 741/761 | 0 |
 
+> 采样说明：前 5 个组合在最终代码上重跑；ITCM+DTCM+栈/静态组合沿用最后一次成功采样
+> （随后 ST-LINK 出现 USB 通信错误，未能再次连接）；无堆改动后的 QEMU/heap 路径已单独回归。
+
+## 完全无堆（`ASYNC_ENABLE_HEAP=0`）
+
+- 新增 `Async_TaskCreateFastStatic(bootstrap, fn)`：静态 bootstrap TCB -> 入口 wrapper 栈帧，
+  全程不 malloc/free；bootstrap 在任务开始后可复用。
+- 无堆 `Async_Start`：使用内部静态入口 bootstrap；入口 wrapper 迁移到入口栈帧。
+- `Async_TaskCreate` / `Async_TaskCreateFast` 返回错误；`Async_TaskCreateStatic` 可创建静态 TCB 任务。
+- 入口/任务函数为 `AsyncFast` 或普通返回函数；AsyncFast 仍要求 LIFO（测试中逐个创建/等待）。
+- 无堆 QEMU 回归：`tests\qemu\an385_lib\run.ps1 -NoHeap` -> `NOHEAP-PASS done=4 yields=15`；
+  测试中 `malloc/free` 被调用会立即失败，覆盖静态入口 bootstrap、FastStatic、静态 TCB 与裸汇编任务入口（`naked_task`）。
+
 ## 回归
 
 | 测试 | 结果 |
@@ -64,6 +77,7 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 | GCC 编译矩阵 | 35/35 |
 | Zig/clang 编译矩阵 | 30/30 |
 | QEMU an385_lib | PASS，failures=0 loops=60（fast 嵌套/外内运行/乱序退出；静态 TCB+AsyncFast、普通创建 AsyncFast 堆 TCB 回退） |
+| QEMU no-heap (`-NoHeap`) | PASS：`NOHEAP-PASS done=4 yields=15`，malloc/free 未调用 |
 | H750 链式 A/B | 全矩阵 PASS，mismatch=0 |
 | H750 同时挂起交替 | PASS，mismatch=0 |
 | H750 RAM Fast | PASS；stack +32 B，heap 峰值仍含创建阶段临时 TCB |

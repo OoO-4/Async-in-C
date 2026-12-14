@@ -21,7 +21,8 @@
 /** TimeStamp 小数位数：16 位（1 LSB = 1/65536 ms ≈ 15.26 ns）。 */
 #define ASYNC_TIME_FRAC_BITS 16
 
-/** 是否启用堆分配（async 入口自动堆帧与 Async_TaskCreate）。关闭后仅能用 asyncFast + 静态 TCB。 */
+/** 是否启用堆分配（async 入口自动堆帧与 Async_TaskCreate）。关闭后仍可用 AsyncFast +
+ *  Async_TaskCreateStatic / Async_TaskCreateFastStatic（入口 wrapper 栈 TCB）完全无堆运行。 */
 #ifndef ASYNC_ENABLE_HEAP
 #define ASYNC_ENABLE_HEAP 1
 #endif

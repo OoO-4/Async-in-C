@@ -265,6 +265,23 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
     return AsyncTaskAdmit(tcb);
 }
 
+AsyncStatus Async_TaskCreateFastStatic(AsyncTcbStorage *bootstrap, AsyncTaskFn fn)
+{
+    if (!bootstrap || !fn) {
+        return ASYNC_ERR_PARAM;
+    }
+    AsyncTcb *tcb = (AsyncTcb *)bootstrap;
+    tcb->next = tcb->prev = tcb;
+    tcb->fn = fn;
+    tcb->heap = 0;
+    tcb->stack = 0;
+    tcb->frame = 0;
+    tcb->fast = NULL;
+    tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncFastTaskStartup | 1u);
+    tcb->sp = async_kernel.stack_base;
+    return AsyncTaskAdmit(tcb);
+}
+
 AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn)
 {
 #if ASYNC_ENABLE_HEAP
@@ -334,9 +351,11 @@ static AsyncTcb *AsyncScheduler_MigrateCurrentTcb(AsyncFastTcbStorage *storage)
         pv->next = nw;
     }
     async_kernel.running = nw;
+#if ASYNC_ENABLE_HEAP
     if (old->heap) {
         free(old);
     }
+#endif
     return nw;
 }
 
@@ -451,7 +470,13 @@ void Async_Start(AsyncTaskFn entry)
     AsyncList_Init(&async_kernel.system);
     async_kernel.running = &async_kernel.system;
 
+#if ASYNC_ENABLE_HEAP
     AsyncStatus status = Async_TaskCreate(entry);
+#else
+    /* 无堆启动：入口 TCB 先借用静态 bootstrap；入口 wrapper 开始执行时迁到入口栈帧。 */
+    static AsyncTcbStorage entry_bootstrap;
+    AsyncStatus status = Async_TaskCreateFastStatic(&entry_bootstrap, entry);
+#endif
     if (status != ASYNC_OK) {
         Async_Panic(status);
     }
