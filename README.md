@@ -155,18 +155,25 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | TCM/ITCM/跳板 | `./examples/bench/h750_stack/run.ps1` | PASS：AXI/DTCM/StaticTcm/CodeItcm |
 | 新旧定时器队列 | `./examples/bench/h750_timer/run.ps1` | PASS：4 组合独立重测 |
 | 内部 Flash 运行 | `./examples/bench/h750_flash/run.ps1` | PASS：镜像保留，不改选项字节 |
+| 同负载占用 | `./examples/bench/footprint/build.ps1` | PASS：Async text 更小，静态合计 +0.84% |
 
-### 6.1 RAM/ROM 对比（RAM 加载 ELF，heap 16 KiB，Cortex-M7）
+### 6.1 同负载最小占用（`examples/bench/footprint`，16 KiB heap，Cortex-M7）
 
-| 项 | Async v0.2 | FreeRTOS 同逻辑 |
-| --- | --- | --- |
-| `.text` | 6572 B | 6388 B |
-| `.data` | 4 B | 12 B |
-| `.bss`（含 16 KiB heap） | 18568 B | 16840 B |
-| 合计 | 25144 B | 23240 B |
+相同负载：2 worker + 1 控制任务，各 20 次 Yield + 1 ms 等待；两边都运行完成（done=2）。
 
-> `arm-none-eabi-size` 统计；应用逻辑接近但非逐指令相同。Async 不再有每任务固定栈，
-> `Async` 的栈帧在运行时按实际大小从 16 KiB heap 分配。
+| 项 | Async | FreeRTOS | 差 |
+| --- | --- | --- | --- |
+| `.text` | 3572 B | 3740 B | **−168 B（Async 更小）** |
+| `.data` | 0 B | 8 B | −8 B |
+| `.bss`（含 16 KiB heap） | 17028 B | 16680 B | +348 B |
+| 合计 | 20600 B | 20428 B | +172 B（+0.84%） |
+| 非 heap `.bss` | 644 B | 296 B | +348 B |
+
+非 heap 差异主要是 Async 超时等待所需的 3 个 `AsyncWaitable`（336 B）；Async 内核静态约
+280 B，FreeRTOS 内核静态约 280–296 B，基本相当。此前 25144/23240 B 是“含定时器/N/抖动
+测试代码的完整基准 ELF”，两边功能集合不同，不作为内核占用比较。动态任务 RAM 见
+`docs/RAM_REPORT.md`：N=4/size64 时 Async heap 896 B + stack 160 B，FreeRTOS heap used
+5400 B。详见 `examples/bench/footprint/README.md`。
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 

@@ -134,15 +134,26 @@ will be overwritten while suspended.
 | TCM/ITCM/trampoline | `examples\bench\h750_stack\run.ps1` | PASS: AXI/DTCM/StaticTcm/CodeItcm |
 | Old/new timer queue | `examples\bench\h750_timer\run.ps1` | PASS: 4 isolated combinations |
 | Internal flash run | `examples\bench\h750_flash\run.ps1` | PASS: image left, option bytes untouched |
+| Same-workload footprint | `examples\bench\footprint\build.ps1` | PASS: Async text smaller, total static +0.84% |
 
-### 5.1 RAM/ROM footprint (RAM-loaded ELFs, 16 KiB heap, Cortex-M7)
+### 5.1 Same-workload minimal footprint (`examples/bench/footprint`, 16 KiB heap, Cortex-M7)
 
-| Item | Async v0.2 | FreeRTOS same logic |
-| --- | --- | --- |
-| `.text` | 6572 B | 6388 B |
-| `.data` | 4 B | 12 B |
-| `.bss` (incl. 16 KiB heap) | 18568 B | 16840 B |
-| Total | 25144 B | 23240 B |
+Same workload: 2 workers + control, 20×(Yield + 1 ms wait); both complete with done=2.
+
+| Item | Async | FreeRTOS | Diff |
+| --- | --- | --- | --- |
+| `.text` | 3572 B | 3740 B | **−168 B (Async smaller)** |
+| `.data` | 0 B | 8 B | −8 B |
+| `.bss` (incl. 16 KiB heap) | 17028 B | 16680 B | +348 B |
+| Total | 20600 B | 20428 B | +172 B (+0.84%) |
+| non-heap `.bss` | 644 B | 296 B | +348 B |
+
+The non-heap difference is mainly the 3 `AsyncWaitable` objects (336 B) required by timeout
+waits; Async kernel statics (~280 B) and FreeRTOS kernel statics (~280–296 B) are comparable.
+The earlier 25144/23240 B comparison used full benchmark ELFs with different test code
+(timer/N/jitter arrays on the Async side), not a kernel footprint comparison. Dynamic task RAM:
+for N=4/size64, Async heap 896 B + stack 160 B vs FreeRTOS heap used 5400 B. See
+`examples/bench/footprint/README.md`.
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 

@@ -33,6 +33,13 @@
 - 运行：`run.ps1 -Stack axi` / `-Stack dtcm`；静态变量/heap 一起放 DTCM：`-Stack dtcm -StaticTcm`；
   代码/向量放 ITCM：加 `-CodeItcm`（可与 `-Stack dtcm -StaticTcm` 组合）。
 
+## `bench/footprint` — Async/FreeRTOS 同负载最小占用
+
+- 相同 2 worker + 控制任务、20×(Yield+1ms)、16 KiB heap；
+- Async text 3572 B vs FreeRTOS 3740 B；总静态 20600 vs 20428 B（+0.84%）；
+- 差异主要是 3 个 Waitable；旧完整基准占用表不是同负载比较；
+- 详见 [examples/bench/footprint/README.md](bench/footprint/README.md)。
+
 ## `bench/h750_flash` — Flash 简单运行测试
 
 - 代码/向量表在内部 Flash 0x08000000，栈/结果在 AXI SRAM；
@@ -83,13 +90,18 @@ Cache 开对两个实现都更快；此前集成基准中旧队列 Cache 开异�
 已由独立脚本重测关闭。取舍：旧队列删除便宜、NextDeadline O(n)；新队列 NextDeadline O(1)、
 到期便宜，但删除最早节点会触发排序合并。详见 `examples/bench/h750_timer/README.md`。
 
-## 占用（RAM 加载 ELF，含全部基准代码，非纯内核）
+## 同负载最小占用（`examples/bench/footprint`，16 KiB heap）
 
-| 项 | Async | FreeRTOS |
-| --- | --- | --- |
-| `.text` | 6572 B | 6388 B |
-| `.data` | 4 B | 12 B |
-| `.bss` | 18568 B | 16840 B |
-| 合计 | 25144 B | 23240 B |
+| 项 | Async | FreeRTOS | 差 |
+| --- | --- | --- | --- |
+| `.text` | 3572 B | 3740 B | −168 B |
+| `.data` | 0 B | 8 B | −8 B |
+| `.bss`（含 16 KiB heap） | 17028 B | 16680 B | +348 B |
+| 合计 | 20600 B | 20428 B | +172 B |
+| 非 heap `.bss` | 644 B | 296 B | +348 B |
+
+差异主要是 Async 的 3 个 Waitable（336 B）；内核静态约 280 B vs 280–296 B。完整基准 ELF
+（含定时器/N/抖动测试）Async 25144 B、FreeRTOS 23240 B 不作为内核比较。详见
+`examples/bench/footprint/README.md`。
 
 `examples/STM32H750VBTX` 仍是 v0.1 原理示例；v0.2 的可运行测试样例以本目录为准。

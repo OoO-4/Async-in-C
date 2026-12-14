@@ -14,7 +14,7 @@
 | 旧队列 vs 新队列定时器操作对比 | `examples/bench/h750_timer`、`h750/RESULT.md` | 旧队列 v0.2；新队列 v0.2.7 | **已用独立固件重测；旧的集成表已替换** |
 | AXI/DTCM 共享栈与跳板 / 静态变量 TCM | `examples/bench/h750_stack/RESULT.md` | v0.2.1–v0.2.2 | **已重跑并新增 -StaticTcm** |
 | 帧缓存、Yield 删除链表、480 PLL 等实验记录 | `docs/PERF.md` | v0.2.0–v0.2.2 | 历史实验，未重跑 |
-| 占用表（.text/.bss） | README / examples/README | v0.2.4 | 已按当前 ELF 重测更新：Async text 6572 B、FreeRTOS 6388 B |
+| 占用表（.text/.bss） | `examples/bench/footprint`、README | v0.2.4 | **已发现旧表口径不公平，新增同负载最小固件重测** |
 | 旧版验证记录 | `VERIFY_v0.2.1/2/4/5/6/7/8` | 各自版本 | 历史归档，保留；当前见 VERIFY_v0.2.9 |
 
 ## 2. 结果可能有误的测试

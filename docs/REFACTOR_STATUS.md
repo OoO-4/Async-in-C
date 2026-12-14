@@ -383,3 +383,14 @@ powershell -File tests\compile\matrix.ps1
 - [x] 重测：旧队列 36/18、125/44、315/125、741/283；新队列 94/29、647/245、45/18、52/19
       （每项 Cache 关/开）。Cache 开对两者都更快，旧“Cache 开慢 5–6 倍”异常关闭。
 - [x] h750/README/audit 的定时器表替换为独立结果；TCM 结果补充 ITCM 分析。
+
+
+## 2026-12-14 20:40–21:00（v0.2.9 补充：同负载占用复核）
+
+- [x] 旧占用表口径审计：Async 完整基准多出定时器数组/Waitable/N-抖动代码，且双方固定 16KiB heap，
+      不能代表内核占用。
+- [x] 新增 `examples/bench/footprint` 同负载最小固件：Async text 3572 B vs FreeRTOS 3740 B；
+      bss（含 heap）17028 vs 16680 B；合计 20600 vs 20428 B（+0.84%）。
+- [x] 非 heap bss：Async 644 B（内核静态约 280 + 3 Waitable 336），FreeRTOS 296 B；
+      两边均运行完成 done=2、CFSR=0。
+- [x] README/EN/EXAMPLES/TEST_AUDIT/VERIFY 更新为同负载结果；旧 25144/23240 仅作完整基准备注。

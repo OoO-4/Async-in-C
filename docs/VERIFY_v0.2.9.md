@@ -38,6 +38,19 @@ ITCM 代码占用约 5.2 KiB；ITCM+DTCM+静态 TCM 时 Cache 开/关数值相�
 - 新队列 NextDeadline O(1)、到期便宜，但删除最早节点触发排序；
 - 旧队列删除便宜、NextDeadline O(n)、到期排序贵。
 
+## 同负载最小占用（`examples/bench/footprint`）
+
+| 项 | Async | FreeRTOS | 差 |
+| --- | --- | --- | --- |
+| `.text` | 3572 B | 3740 B | −168 B |
+| `.data` | 0 B | 8 B | −8 B |
+| `.bss`（含 16 KiB heap） | 17028 B | 16680 B | +348 B |
+| 合计 | 20600 B | 20428 B | +172 B |
+| 非 heap `.bss` | 644 B | 296 B | +348 B |
+
+差异主要是 3 个 AsyncWaitable（336 B）；内核静态约 280 B vs 280–296 B。旧完整基准表
+（25144/23240 B）不是同负载比较。实测两边均完成：done=2、CFSR=0。
+
 ## 回归
 
 | 测试 | 结果 |
