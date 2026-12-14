@@ -30,7 +30,8 @@
 - AXI SRAM 共享栈（D-Cache）vs DTCM 共享栈；
 - AXI + D-Cache 开时栈上 GCC nested-function 跳板需 clean/invalidate（约 91 cycles）；
   DTCM 无需维护，跳板直接执行；
-- 运行：`run.ps1 -Stack axi` / `-Stack dtcm`；静态变量/heap 一起放 DTCM：`-Stack dtcm -StaticTcm`。
+- 运行：`run.ps1 -Stack axi` / `-Stack dtcm`；静态变量/heap 一起放 DTCM：`-Stack dtcm -StaticTcm`；
+  代码/向量放 ITCM：加 `-CodeItcm`（可与 `-Stack dtcm -StaticTcm` 组合）。
 
 ## `bench/h750_flash` — Flash 简单运行测试
 
@@ -58,17 +59,18 @@
 | 延时等待 2ms | 962378 / 960526 | 959874 / 959969 |
 | 组合等待 1ms+10ms | 486608 / 481612 | 478751 / 479608 |
 
-## 软件定时器（32 节点乱序增删，8 轮平均，64 MHz）
+## 软件定时器（独立固件 `h750_timer`，32 节点，8 轮平均，64 MHz）
 
 | 操作 | 旧队列 Cache 关/开 | 新队列 Cache 关/开 |
 | --- | --- | --- |
-| 插入 | 52 / 330 | 87 / 54 |
-| 删除（含最早节点提前删除） | 22 / 126 | 31 / 19 |
-| 到期（排序+摘取） | 125 / 648 | 657 / 52 |
-| NextDeadline | 48 / 282 | 253 / 19 |
+| 插入 | 36 / 18 | 94 / 29 |
+| 删除（含最早节点提前删） | 125 / 44 | 647 / 245 |
+| 到期（排序+摘取） | 315 / 125 | 45 / 18 |
+| NextDeadline | 741 / 283 | 52 / 19 |
 
-> **注意：旧队列对比表存疑**：Cache 关的 NextDeadline=48 cycles 低于 32 节点 O(n) 扫描的
-> 理论下限；该表只用于说明算法趋势，不作精确倍数结论。详见 [docs/TEST_AUDIT.md](../docs/TEST_AUDIT.md)。
+Cache 开对两个实现都更快；此前集成基准中旧队列 Cache 开异常偏慢是 pass/状态干扰，
+已由独立脚本重测关闭。取舍：旧队列删除便宜、NextDeadline O(n)；新队列 NextDeadline O(1)、
+到期便宜，但删除最早节点会触发排序合并。详见 `examples/bench/h750_timer/README.md`。
 
 ## 占用（RAM 加载 ELF，含全部基准代码，非纯内核）
 

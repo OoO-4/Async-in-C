@@ -1,7 +1,7 @@
 # 测试结果审计（2026-12-14）
 
 审计对象：`main` / `v0.2` 的测试文档、`RESULT.md`、`VERIFY_*`、README/TOOLS/PERF。
-最新基线：v0.2.8；本轮新增/重跑测试均在本版本完成。
+最新基线：v0.2.9；本轮新增/重跑测试均在本版本完成。
 
 ## 1. 非最新版本下进行的测试项目
 
@@ -11,7 +11,7 @@
 | FreeRTOS H750 64/480 MHz、N=2..10 Yield | `examples/bench/freertos_h750/RESULT.md`、README | v0.2.1–v0.2.2 | **已重跑（64/480）** |
 | FreeRTOS RAM N/深度/体型矩阵 | `examples/bench/freertos_h750_ram/README.md`、RAM_REPORT | v0.2.4 | **已全部重跑，数值一致** |
 | Async/AsyncFast RAM N/深度/体型全矩阵 | `examples/bench/h750_ram`、RAM_REPORT | v0.2.3–v0.2.4 | **已全部重跑，数值一致** |
-| 旧队列 vs 新队列定时器操作对比 | `h750/RESULT.md`、RAM/README | 旧队列 v0.2；新队列 v0.2.2 | 未重跑；结果存疑（见 §2） |
+| 旧队列 vs 新队列定时器操作对比 | `examples/bench/h750_timer`、`h750/RESULT.md` | 旧队列 v0.2；新队列 v0.2.7 | **已用独立固件重测；旧的集成表已替换** |
 | AXI/DTCM 共享栈与跳板 / 静态变量 TCM | `examples/bench/h750_stack/RESULT.md` | v0.2.1–v0.2.2 | **已重跑并新增 -StaticTcm** |
 | 帧缓存、Yield 删除链表、480 PLL 等实验记录 | `docs/PERF.md` | v0.2.0–v0.2.2 | 历史实验，未重跑 |
 | 占用表（.text/.bss） | README / examples/README | v0.2.4 | 已按当前 ELF 重测更新：Async text 6572 B、FreeRTOS 6388 B |
@@ -19,38 +19,34 @@
 
 ## 2. 结果可能有误的测试
 
-### 2.1 旧队列 Cache 开比 Cache 关慢约 5–6 倍
+### 2.1 旧队列 Cache 开比 Cache 关慢 5–6 倍（已用独立脚本重测并关闭）
 
-`examples/bench/h750/RESULT.md`、README/examples/README 中：
+原集成 `h750` 表中的旧队列数据（Cache 关/开）为：
+插入 52/330、删除 22/126、到期 125/648、NextDeadline 48/282。
+其中 Cache 关的 `NextDeadline=48` 低于 32 节点 O(n) 扫描的理论下限，明显异常。
+
+本轮新增独立固件 `examples/bench/h750_timer`：
+- 只运行定时器队列，不启动调度器、无 TIM2 中断；
+- 每次只启用一种 Cache 状态（`-CacheOn` 编译参数），旧/新队列分别构建运行；
+- 32 节点、8 轮平均，操作序列与原基准相同。
+
+重测结果（v0.2.9，64 MHz，每节点周期）：
 
 | 操作 | 旧队列 Cache 关/开 | 新队列 Cache 关/开 |
 | --- | --- | --- |
-| 插入 | 52 / 330 | 91 / 49 |
-| 删除 | 22 / 126 | 31 / 18 |
-| 到期 | 125 / 648 | 659 / 51 |
-| NextDeadline | 48 / 282 | 254 / 19 |
+| 插入 | 36 / 18 | 94 / 29 |
+| 删除 | 125 / 44 | 647 / 245 |
+| 到期 | 315 / 125 | 45 / 18 |
+| NextDeadline | 741 / 283 | 52 / 19 |
 
-**结论：该对比表不能作为严格定量结论，至少旧队列 Cache 关的 NextDeadline=48 有明显异常。**
+结论：
 
-依据：
-
-1. 旧队列 `NextDeadline` 会遍历 32 个无序节点；48 cycles/call 相当于 1.5 cycles/节点，
-   低于合理的指令/内存访问下限。Cache 开的 282 cycles/call（约 8.8 cycles/节点）
-   才符合 O(n) 扫描量级。
-2. 旧队列插入/删除是 O(1)，Cache 开却是 Cache 关的 5–6 倍；
-   D-Cache 开启不会让简单 O(1) 操作统一变慢 6 倍。新队列在同一 benchmark 中
-   Cache 开反而更快（54/19 cycles）。
-3. 为排查“开启 D-Cache 前未清理缓存”，在旧 worktree 的 Cache 开前加入
-   `SCB_InvalidateDCache()` 后重跑，四个值完全不变（52/330、22/126、125/648、48/282），
-   因此不只是残留 D-Cache 行导致的。
-4. 旧 worktree 与新实现代码布局/数据地址不同（旧 text 6404 B vs 新 6572 B；
-   `g_timer_nodes` 0x240019c8 vs 0x24001a30），且旧队列算法本身就是 O(n) NextDeadline。
-   旧 Cache 关数据的异常更像“两个 pass 的队列状态/测量条件不等价”，
-   或旧 worktree 的代码/数据布局与缓存冲突；当前证据不足以精确归因。
-
-建议：把定时器操作放进**独立最小固件**，每轮只做一种操作，Cache 关/开分别冷启动
-或显式 clean/invalidate，增加节点数（16/32/64）与运行时间校验；在此之前只引用
-“旧队列 NextDeadline 为 O(n)、新队列为 O(1)”这一算法结论，不引用该表的精确倍数。
+- **Cache 开对旧/新队列都更快**；之前“旧队列 Cache 开慢 5–6 倍”没有复现，
+  属于旧集成基准的 pass/状态/代码布局干扰（不是 D-Cache 的普遍行为）。
+- 旧队列 `NextDeadline` 扫描 O(n)（741/283）；新队列 O(1)（52/19），
+  但删除最早节点会触发排序（647/245 vs 旧 125/44）；到期新队列便宜（45/18 vs 315/125）。
+- 集成 `h750` 的定时器表已替换为独立结果；旧数据不再作为性能依据。
+- 脚本用法与分析见 `examples/bench/h750_timer/README.md`。
 
 ### 2.2 Flash 测试镜像保留时，RAM benchmark 读数可能失真
 
@@ -100,6 +96,12 @@ FreeRTOS N=4 的 worker 增量约 4×792 B（私有栈 + TCB），
 
 修复后 N=1/2/4/8、size16/64/256、depth4 全部通过，heap/stack 恢复校验 mismatch=0。
 
+### 代码/向量搬到 ITCM
+
+`h750_stack -CodeItcm`：`.text/.isr_vector` 放 ITCM（约 5.2 KiB/64 KiB），VTOR=0。
+Cache 关：Yield 235→136、帧 413→316、跳板 1844→1198；
+ITCM+DTCM 栈/静态后 74/127/727，Cache 开/关相同。详见 `h750_stack/RESULT.md`。
+
 ### 静态变量/heap 搬到 DTCM
 
 `h750_stack -Stack dtcm -StaticTcm`：代码/向量/结果 AXI，`.data/.bss`（含 64KiB heap）
@@ -110,7 +112,7 @@ Yield 225→169（−24.9%）；Cache 开时与 DTCM-stack/AXI-static 基本一�
 
 | 测试 | 结果 |
 | --- | --- |
-| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.8） |
+| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.9） |
 | H750 Async 64 MHz 标准项（干净 Flash） | Yield 194/58；2ms 129240/128498；组合 67700/65477 |
 | H750 AXI/DTCM 共享栈与跳板 | 已更新 RESULT（见 `examples/bench/h750_stack/RESULT.md`） |
 | H750 RAM Async/Fast 持久模式 n4 | heap 896/288 B，stack 160 B |

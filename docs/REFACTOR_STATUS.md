@@ -372,3 +372,14 @@ powershell -File tests\compile\matrix.ps1
 - [x] 重跑旧版本结果：H750 Async 64/480 全套、FreeRTOS 64/480、FreeRTOS RAM 矩阵、
       Async/Fast 持久 RAM 矩阵；更新 RESULT/README/audit。
 - [x] TCM 最新数据/分析更新；QEMU/host/GCC/Zig 回归。
+
+
+## 2026-12-14 20:00–20:40（v0.2.9：ITCM 代码、独立新旧定时器对比）
+
+- [x] `h750_stack -CodeItcm`：代码/向量放 ITCM（64 KiB，实用约 5.2 KiB），VTOR 指向链接向量表。
+- [x] ITCM 结果：Cache 关下 Yield 235→136、帧 413→316、跳板 1844→1198；
+      ITCM+DTCM 栈/静态变量后 74/127/727，Cache 开/关相同；跳板维护仅 AXI+D-Cache 为 91/92。
+- [x] 新增 `examples/bench/h750_timer` 独立新旧队列基准；每次单 Cache 状态、无调度器/中断。
+- [x] 重测：旧队列 36/18、125/44、315/125、741/283；新队列 94/29、647/245、45/18、52/19
+      （每项 Cache 关/开）。Cache 开对两者都更快，旧“Cache 开慢 5–6 倍”异常关闭。
+- [x] h750/README/audit 的定时器表替换为独立结果；TCM 结果补充 ITCM 分析。

@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
+extern const uint32_t g_interrupt_vectors[];
 
 int main(void);
 void Reset_Handler(void) __attribute__((noreturn));
@@ -34,8 +35,8 @@ const uint32_t g_interrupt_vectors[45] = {
 
 void Reset_Handler(void)
 {
-    /* RAM-loaded image: vector table is at 0x24000000, point VTOR to it. */
-    *(volatile uint32_t *)0xE000ED08u = 0x24000000u;
+    /* Point VTOR to wherever the linker placed the vector table (AXI or ITCM). */
+    *(volatile uint32_t *)0xE000ED08u = (uint32_t)g_interrupt_vectors;
     __asm__ volatile("dsb\n\tisb" ::: "memory");
 
     uint32_t *src = &_sidata;

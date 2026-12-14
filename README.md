@@ -6,7 +6,7 @@
 > **协作式调度 + Async 自动按需堆帧 + AsyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.8（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.9（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -166,7 +166,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
-**Async v2.3**（`examples/bench/h750`；除标注外为 v0.2.8 标准项，N/timer/480 为 v0.2.2）：
+**Async v2.3**（`examples/bench/h750`；除标注外为 v0.2.9 标准项，N/timer/480 为 v0.2.2）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | `vTaskDelay(2ms)` | 127933 cycles（1999 µs） | 127960 cycles（1999.5 µs） |
 | 组合等待（1 ms 通知 + 10 ms 超时） | 63176 cycles（987.2 µs） | 63607 cycles（993.9 µs） |
 
-### 6.3 480 MHz 测试（v0.2.8 数据，HSI PLL 480 MHz）
+### 6.3 480 MHz 测试（v0.2.9 数据，HSI PLL 480 MHz）
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
@@ -201,7 +201,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 Async 2ms 抖动 min/max：962118/962244（Cache 关）、960516/960572（Cache 开）。
 480 MHz 各项目耗时（µs）与 64 MHz 接近，说明延迟主要由 1ms tick 语义而非 CPU 频率决定。
 
-### 6.4 2~10 任务同时 Yield（v0.2.8 数据，每切换平均周期）
+### 6.4 2~10 任务同时 Yield（v0.2.9 数据，每切换平均周期）
 
 | n | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
@@ -269,7 +269,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.8）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.9）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

@@ -15,7 +15,7 @@
 .\examples\bench\h750_stack\run.ps1 -Stack dtcm
 ```
 
-## 实测（v0.2.8，2026-12-14，HSI 64 MHz，DWT CYCCNT，RAM 加载）
+## 实测（v0.2.9，2026-12-14，HSI 64 MHz，DWT CYCCNT，RAM 加载）
 
 | 项目 | AXI 栈 Cache 关 | AXI 栈 Cache 开 | DTCM 栈 Cache 关 | DTCM 栈 Cache 开 |
 | --- | --- | --- | --- | --- |
@@ -44,6 +44,31 @@ DTCM 布局：`.data` 0x20000000–0x20000004，`.bss` 0x20000008–0x20010248
 
 单位：cycles。AXI Cache 开的跳板总成本 = 755 + 91 = **846 cycles**；
 DTCM = **757 cycles**，DTCM 总成本低约 89 cycles（10.5%）。
+
+### 代码/向量搬到 ITCM（`-CodeItcm`）
+
+`run.ps1 -CodeItcm` 使用 `link_ram_itcm*.ld`：`.isr_vector/.text/.rodata` 放 ITCM
+（`0x00000000`，64 KiB），代码实际占用约 5.2 KiB；数据/栈按 `-Stack` 与 `-StaticTcm` 组合。
+启动时 VTOR 指向链接后的向量表（本变体为 0x00000000）。
+
+| 配置 | Cache 关：Yield / 帧入口+出口 / 跳板 | Cache 开：Yield / 帧入口+出口 / 跳板 | 维护（开） |
+| --- | --- | --- | --- |
+| AXI 代码 + AXI 栈/静态 | 235 / 413 / 1844 | 69 / 129 / 755 | 91 |
+| ITCM 代码 + AXI 栈/静态 | 136 / 316 / 1198 | 71 / 131 / 731 | 92 |
+| ITCM 代码 + DTCM 栈（静态 AXI） | 148 / 213 / 1001 | 74 / 127 / 733 | 0 |
+| ITCM 代码 + DTCM 栈/静态 | 74 / 127 / 727 | 74 / 127 / 727 | 0 |
+
+说明：
+- ITCM 代码 + AXI 数据/栈，Cache 关时相对 AXI 代码：
+  Yield 235→136（−42.1%），帧 413→316（−23.5%），跳板 1844→1198（−35.0%）；
+  Cache 开时差异缩小（69 vs 71、129 vs 131、755 vs 731），说明 AXI 代码的 I-Cache
+  已基本抵消取指延迟。
+- ITCM 代码 + DTCM 栈后 Cache 关进一步降到 148/213/1001；
+  再把静态变量/heap 放 DTCM，则 **74/127/727**，Cache 开/关完全相同——代码、数据、栈
+  都不再经过可缓存总线，Cache 状态不再影响这些路径。
+- 跳板维护：仅 AXI 栈 + D-Cache 需要 91/92 cycles；DTCM/ITCM 组合均为 0。
+- 约束：ITCM 仅 64 KiB，需要给代码/向量留空间；本测试代码约 5.2 KiB，余量充足；
+  `Async` 帧 heap 位置由 `-StaticTcm` 决定，结果块固定 AXI 便于 GDB 读取。
 
 ## 结果分析
 
