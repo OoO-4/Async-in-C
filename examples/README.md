@@ -19,6 +19,13 @@
 - 交替模式 `-Alternate`：N 个 Async + N 个 Fast 同时挂起后交替退出；检查 current 回基线、peak 对理论；
 - 详细理论/实测见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md) 与 [docs/TEST_AUDIT.md](../docs/TEST_AUDIT.md)。
 
+## `bench/h750_chain` — Async/AsyncFast 同功能链式 A/B
+
+- N 个任务链式创建后全部挂起，再 LIFO 退出；相同 body/depth/guard；仅 `-Fast` 切换帧位置；
+- N=4 size64：Async heap peak 984 B / stack 176 B；AsyncFast heap 312 B / stack 744 B；
+- heap 差 672 B = 4 个任务帧；stack 差 568 B；全部配置 mismatch=0；
+- 详见 [examples/bench/h750_chain/README.md](bench/h750_chain/README.md)。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；

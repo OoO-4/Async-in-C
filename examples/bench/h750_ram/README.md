@@ -22,6 +22,9 @@ maxalloc 96/144/336/1104 B，stack 112/160/352/1120 B。
 
 ## AsyncFast（`-Fast`）
 
+> 注意：本模式是 Async 持久挂起 vs AsyncFast 顺序执行完，功能不同；同功能帧位置 A/B 见
+> `examples/bench/h750_chain`。以下只用来说明 TCB/栈的极端差异。
+
 任务顺序执行、无 heap 迁移帧；N 增加只增加 TCB（每任务 40 B，含 allocator 头），
 共享栈峰值由单任务 depth/size 决定：
 

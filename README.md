@@ -152,6 +152,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | 真机（STM32H750）FreeRTOS 同逻辑 | `.\examples\bench\freertos_h750\run.ps1` | PASS：同四类等待 |
 | 真机调试 | `.\tools\debug-h750.ps1` | PASS |
 | RAM 水位线/交替 | `./examples/bench/h750_ram/run.ps1` | PASS：持久/同时挂起交替，理论一致 |
+| Async/AsyncFast 同功能 A/B | `./examples/bench/h750_chain/run.ps1` | PASS：仅帧位置差异（heap vs stack） |
 | TCM/ITCM/跳板 | `./examples/bench/h750_stack/run.ps1` | PASS：AXI/DTCM/StaticTcm/CodeItcm |
 | 新旧定时器队列 | `./examples/bench/h750_timer/run.ps1` | PASS：4 组合独立重测 |
 | 内部 Flash 运行 | `./examples/bench/h750_flash/run.ps1` | PASS：镜像保留，不改选项字节 |

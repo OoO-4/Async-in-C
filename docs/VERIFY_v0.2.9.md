@@ -59,6 +59,13 @@ ITCM 代码占用约 5.2 KiB；ITCM+DTCM+静态 TCM 时 Cache 开/关数值相�
 - Async 共享栈 160 B（N=4），FreeRTOS 主栈 88 B；worker 栈已在 FreeRTOS heap 内，不重复加；
 - 合计（N=4）：Async 1056 B、AsyncFast 448 B、FreeRTOS 5488 B。
 
+## 同功能链式 A/B（帧位置）
+
+- N=4 size64：Async heap peak 984 B / stack 176 B；AsyncFast heap peak 312 B / stack 744 B；
+  heap 差 672 B = 4 个任务帧；stack 差 568 B；
+- N=1..8：Async heap 每任务 +208 B、stack 恒 176 B；AsyncFast heap 每任务 +40 B、
+  stack 每任务约 +160 B；全部 mismatch=0。
+
 ## 回归
 
 | 测试 | 结果 |

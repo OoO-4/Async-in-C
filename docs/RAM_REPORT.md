@@ -120,6 +120,59 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 - 未观察到 heap 分配失败（64 KiB heap 远大于测试峰值 4736 B）；
 - 所有任务挂起帧持久存活，`heap current == heap peak`；无频繁分配/释放抖动。
 
+## 4.0 同功能链式 A/B：唯一差异是帧在 heap 还是 stack
+
+`examples/bench/h750_chain`：N 个任务链式创建（task i 创建 task i+1 后等待），
+全部同时挂起，再按 LIFO 唤醒退出；每个任务有相同 `TASK_SIZE` 本地数组、`TASK_DEPTH`
+递归和局部 guard；仅用 `-Fast` 切换任务函数为 `AsyncFast` / `Async`。
+两边 heap 基线 `B`（控制任务）相同：N=1 时 144 B，N≥2 时 152 B。
+
+### N=4，size64，depth1
+
+| 项 | Async | AsyncFast | 差 |
+| --- | --- | --- | --- |
+| heap current（结束后） | 152 B | 152 B | 0 |
+| heap peak | 984 B | 312 B | **−672 B** |
+| heap allocations | 10 | 6 | −4 |
+| maxalloc | 160 B（任务帧） | 104 B（控制帧） | — |
+| 共享栈水位 | 176 B | 744 B | **+568 B** |
+| stack_base 前/后 | 0x2407FFD0 / 同 | 0x2407FFD0 / 同 | — |
+| mismatch | 0 | 0 | — |
+
+- heap 差 672 B = 4 × (帧 payload 160 B + 8 B header)，正好是 4 个任务函数帧；
+- Async 每任务 = TCB 40 + 帧块 168 = 208 B；AsyncFast 每任务只有 TCB 40 B；
+- Async 共享栈只保留控制/入口临时帧（176 B），不随 N 增长；
+- AsyncFast 共享栈包含 4 个嵌套任务帧（744 B），随 N 线性增长。
+
+### N 扫描（size64，depth1）
+
+| N | Async heap peak / stack | AsyncFast heap peak / stack |
+| --- | --- | --- |
+| 1 | 352 / 176 | 184 / 264 |
+| 2 | 568 / 176 | 232 / 424 |
+| 4 | 984 / 176 | 312 / 744 |
+| 8 | 1816 / 176 | 472 / 1384 |
+
+Async heap 每任务 +208 B，stack 恒 176 B；AsyncFast heap 每任务 +40 B，stack 每任务约 +160 B。
+
+### 深度/体型（N=4）
+
+| 配置 | Async heap peak / stack | AsyncFast heap peak / stack |
+| --- | --- | --- |
+| depth=4 | 984 / 288 | 312 / 928 |
+| depth=8 | 984 / 608 | 312 / 1248 |
+| size=16 | 792 / 128 | 312 / 552 |
+| size=256 | 1752 / 368 | 312 / 1512 |
+| size=1024 | 4824 / 1136 | 312 / 4584 |
+
+体型增加：Async heap 线性增长；AsyncFast heap 不变，增量全部在 stack。
+深度增加：两者 heap 不变；Async 栈增加递归深度，AsyncFast 栈同时含嵌套任务帧和递归。
+全部配置 `current == baseline`、`stack_base` 恢复、`mismatch=0`。
+
+> 注意：下面 §4.1 的 `h750_ram -Fast` 是“Async 持久挂起 vs AsyncFast 顺序执行完”，
+> 两者功能不同，只用于观察 TCB/heap 与栈的极端差异，不能用于证明同功能下的帧位置差异；
+> 同功能对照以本节为准。
+
 ## 4.1 AsyncFast 版本（共享栈、无迁移帧）
 
 `AsyncFast` 任务不分配持久 heap 帧；本测试的 fast worker 不挂起、顺序执行完即退出；

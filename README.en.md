@@ -131,6 +131,7 @@ will be overwritten while suspended.
 | HW FreeRTOS same logic | `examples\bench\freertos_h750\run.ps1` | PASS: same four wait classes |
 | HW debug | `tools\debug-h750.ps1` | PASS |
 | RAM watermark / alternating | `examples\bench\h750_ram\run.ps1` | PASS: persistent and simultaneous suspend/exit |
+| Async/AsyncFast same-function A/B | `examples\bench\h750_chain\run.ps1` | PASS: only frame location differs (heap vs stack) |
 | TCM/ITCM/trampoline | `examples\bench\h750_stack\run.ps1` | PASS: AXI/DTCM/StaticTcm/CodeItcm |
 | Old/new timer queue | `examples\bench\h750_timer\run.ps1` | PASS: 4 isolated combinations |
 | Internal flash run | `examples\bench\h750_flash\run.ps1` | PASS: image left, option bytes untouched |

@@ -405,3 +405,14 @@ powershell -File tests\compile\matrix.ps1
       AsyncFast 448 B、FreeRTOS 5488 B（heap 5400 + MSP 88）。
 - [x] Async 共享栈是任务运行栈+ISR（160 B）；FreeRTOS 主栈 MSP 仅 88 B，worker 栈在 heap，
       明确两类 stack 不可直接等同。
+
+
+## 2026-12-14 21:15–21:35（同功能链式 A/B：帧位置 heap vs stack）
+
+- [x] 新增 `examples/bench/h750_chain`：相同 N 任务链式全挂起、LIFO 退出，仅 `-Fast` 切换
+      AsyncFast/Async；相同 body/depth/guard/控制/退出顺序。
+- [x] N=4 size64：Async heap peak 984 / stack 176；AsyncFast heap 312 / stack 744；
+      heap 差 672=4 个帧；stack 差 568；全部 mismatch=0。
+- [x] N=1..8、depth2/4/8、size16/256/1024 全矩阵验证：Async 帧在 heap（heap 随 N/体型增），
+      AsyncFast 帧在 stack（heap 只增 TCB、stack 随 N/体型/深度增）。
+- [x] RAM_REPORT 新增 §4.0；旧 `h750_ram -Fast` 标明功能不同；README/audit/VERIFY 更新。
