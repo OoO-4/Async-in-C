@@ -448,9 +448,28 @@ powershell -File tests\compile\matrix.ps1
 
 ## 2026-12-14 22:00–22:20（文档图解：内存/任务流程/API 选择）
 
-- [x] 新增 `tools/gen_diagrams.py`（纯 SVG 生成，无外部依赖）和 `docs/images/`：
-      `memory-layout.svg`、`heap-less-memory.svg`、`task-lifecycle.svg`、`task-flow.svg`、`api-decision.svg`。
+- [x] 新增实测固件 `examples/bench/h750_memflow`（S0–S12 快照）+ `RESULT.md`；
+      发现并修复两个回归：嵌套 fast 层退出提前结束任务、TaskExit 未 PrepareSwitch(next)。
+- [x] 重做图解（替换原 5 张）：`memory-snapshots.svg`、`task-timeline.svg`、
+      `heap-less-memory.svg`、`api-decision.svg`；删除 `memory-layout/task-lifecycle/task-flow.svg`。
 - [x] 新增 `docs/DIAGRAMS.md`：图例、内存模型、无堆模型、生命周期、链式/交替、API 选择、常见错误。
 - [x] README/README.en 增加图解章节（内存/生命周期/链式交替/API 选择）、创建 API 对照、
       无堆与常见错误说明；修正快速开始为 AsyncFast 使用 `Async_TaskCreateFast`。
 - [x] 文档链接检查通过；图像由 Python XML 解析验证。
+
+
+## 2026-12-14 22:20–23:20（实测内存快照 / 任务时间轴；两个回归修复）
+
+- [x] 新增 `examples/bench/h750_memflow`：同一 `outer→inner→普通 helper` 分别 Async/AsyncFast，
+      采集 S0–S12 的 SP/FP/stack_base/heap/TCB；完整数据见 `RESULT.md`。
+- [x] 修复 1：`____Async_CoroutineExitFast` 只在最外层 fast scope（`!scope->prev_fast`）
+      调 `ExitCurrentFastTask`，避免嵌套 fast 内层退出时提前结束任务。
+- [x] 修复 2：`AsyncScheduler_TaskExit` 增加 `PrepareSwitch(next)`，Fast 退出后 control
+      恢复 SP=stack_base（此前停在 inner SP 0x2407FEA0）。
+- [x] 实测：Async S5 heap288/S8 SP=0x2407FFA0/S12 heap120；Fast S5 heap120+SP0x2407FF30+
+      TCB0x2407FFA0/S8 SP=0x2407FE78/S12 SP=0x2407FFC8；mismatch=0。
+- [x] 图解全部替换：`memory-snapshots.svg`（实测内存快照+前后对照）、`task-timeline.svg`
+      （创建/调度/等待时间轴+活跃调用链）、`heap-less-memory.svg`、`api-decision.svg`；
+      README/EN/DIAGRAMS/TOOLS 更新；旧图删除。
+- [x] 回归：QEMU heap/noheap、host 219、GCC 35/35、Zig 30/30；链式/交替数据不变；
+      ST-LINK 偶发 USB 错误，TCM 部分组合需以最新重跑为准。

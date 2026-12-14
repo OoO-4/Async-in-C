@@ -585,7 +585,9 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   - 新队列：插入 94/29、删除 647/245、到期 45/18、NextDeadline 52/19（Cache 关/开）；
   - Cache 开对两者都更快；旧集成“Cache 开慢 5–6 倍”异常关闭。
 - Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
-- 图解：`docs/DIAGRAMS.md`（内存模型/生命周期/链式与交替/API 选择）；重新生成：`python tools/gen_diagrams.py`。
+- 图解：`docs/DIAGRAMS.md`（实测内存快照/任务时间轴/无堆/API 选择）；重新生成：`python tools/gen_diagrams.py`。
+- 实测快照：`examples/bench/h750_memflow/run.ps1`（Async/Fast 各 S0–S12）；数据见 `RESULT.md`。
+- 回归修复：嵌套 fast 内层退出不再结束任务；`TaskExit` 先 `PrepareSwitch(next)`，control SP 回 `stack_base`。
 - 同负载占用 `examples/bench/footprint`：Async text 3572 B vs FreeRTOS 3740 B；
   静态合计 20600 vs 20428 B（+0.84%）；旧完整基准表不是同负载比较。
 - RAM 对比已拆分 heap/stack：FreeRTOS heap actual 5400 B（含 worker 私有栈/TCB/控制）
@@ -605,7 +607,7 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - 同功能链式 A/B：N=4 size64 Async heap peak 984 / stack 176；AsyncFast heap peak 192 /
   stack 872；AsyncFast heap 只保留创建瞬间 40 B 临时 TCB，帧与 TCB 均在栈。
 - 同时挂起交替：peak 992、stack 904、mismatch=0（理论 `B+N×(136+S)`）。
-- TCM/ITCM 重跑：AXI 237/425/1893；ITCM+DTCM+static 72/127/741（Cache 关/开，Yield/帧/跳板）。
+- TCM/ITCM 重跑：AXI 218/415/1980；ITCM+DTCM+static 74/127/771（Cache 关/开，Yield/帧/跳板）。
 - 回归：host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash 均 PASS。
 - 限制：创建瞬间仍分配临时堆 TCB；N 个 Fast 任务一次性创建时 heap 峰值仍含 N 个临时 TCB；
   FastCreate 不能用于 Async 任务；AsyncFast 需以任务函数方式运行。

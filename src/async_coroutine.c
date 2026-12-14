@@ -157,9 +157,9 @@ void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope)
                          : NULL;
     }
     scope->flags = 0;
-    if (task && task->stack) {
-        /* 栈上 TCB 在任务函数帧内；必须在函数返回前完成调度器退出并切走，
-         * 否则 TaskExit 会访问已回收的栈帧。 */
+    if (task && task->stack && !scope->prev_fast) {
+        /* 只有最外层（任务入口）fast 作用域退出才结束整个任务；嵌套 fast 层
+         * 退出后应返回外层。栈上 TCB 在入口 wrapper 帧内，必须在帧回收前切走。 */
         AsyncScheduler_ExitCurrentFastTask();
     }
 }

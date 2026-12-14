@@ -319,6 +319,7 @@ static void AsyncScheduler_TaskExit(void)
     if (self->heap) {
         free(self);
     }
+    AsyncScheduler_PrepareSwitch(next);
     Async_DebugHook(2, (uint32_t)(uintptr_t)next, 0);
     AsyncContext_SwitchTo(next);
 }

@@ -51,13 +51,13 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 
 | 配置 | Yield | Async 帧 | 嵌套跳板 | 维护（开） |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 237/69 | 425/144 | 1893/770 | 92 |
-| ITCM 代码 + AXI 栈/静态 | 149/69 | 316/131 | 1226/747 | 92 |
-| ITCM 代码 + DTCM 栈 | 113/72 | 213/127 | 1010/745 | 0 |
-| ITCM 代码 + DTCM 栈/静态 | 72/72 | 127/127 | 741/761 | 0 |
+| AXI 代码 + AXI 栈/静态 | 218/70 | 415/129 | 1980/798 | 92 |
+| ITCM 代码 + AXI 栈/静态 | 149/71 | 316/131 | 1258/770 | 92 |
+| ITCM 代码 + DTCM 栈 | 110/74 | 213/127 | 1041/775 | 0 |
+| ITCM 代码 + DTCM 栈/静态 | 74/74 | 127/127 | 771/771 | 0 |
 
-> 采样说明：前 5 个组合在最终代码上重跑；ITCM+DTCM+栈/静态组合沿用最后一次成功采样
-> （随后 ST-LINK 出现 USB 通信错误，未能再次连接）；无堆改动后的 QEMU/heap 路径已单独回归。
+> 采样说明：以上 6 个组合均在嵌套 fast/TaskExit 修复后重跑；ST-LINK 偶发 USB 错误，
+> 每次失败后经复位重试。完整分析见 `examples/bench/h750_stack/RESULT.md`。
 
 ## 完全无堆（`ASYNC_ENABLE_HEAP=0`）
 
@@ -68,6 +68,19 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 - 入口/任务函数为 `AsyncFast` 或普通返回函数；AsyncFast 仍要求 LIFO（测试中逐个创建/等待）。
 - 无堆 QEMU 回归：`tests\qemu\an385_lib\run.ps1 -NoHeap` -> `NOHEAP-PASS done=4 yields=15`；
   测试中 `malloc/free` 被调用会立即失败，覆盖静态入口 bootstrap、FastStatic、静态 TCB 与裸汇编任务入口（`naked_task`）。
+
+## 实测内存快照（`h750_memflow`）与回归修复
+
+- 同一 `control(Async)→outer→inner→普通 helper` 分别 Async/AsyncFast；S0–S12 实测见
+  `examples/bench/h750_memflow/RESULT.md`；
+- Async：S5 heap288、S7 heap440、S8 helper 栈40B（SP=0x2407FFA0）、S12 heap120；
+- AsyncFast：S5 heap120（临时 TCB 释放）、S8 SP=0x2407FE78、S12 heap120/SP=stack_base；
+  两模式 mismatch=0、CFSR=0。
+- 修复 1：`____Async_CoroutineExitFast` 只对任务入口最外层 fast scope（`!scope->prev_fast`）
+  调 `ExitCurrentFastTask`；嵌套 fast 直接调用内层退出不再结束任务。
+- 修复 2：`AsyncScheduler_TaskExit` 切换前调用 `PrepareSwitch(next)`；Fast 退出后 control
+  的 SP 回到 `stack_base`（此前停在 inner SP）。
+- QEMU 新增直接嵌套 fast 回归；链式/交替数据不变。
 
 ## 回归
 

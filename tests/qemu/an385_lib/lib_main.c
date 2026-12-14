@@ -191,6 +191,9 @@ static volatile uint32_t g_fast_runs;
 static volatile uint32_t g_static_runs;
 static volatile uint32_t g_fast_static_runs;
 static volatile uint32_t g_fast_heap_runs;
+static volatile uint32_t g_fast_direct_inner_done;
+static volatile uint32_t g_fast_direct_outer_done;
+static volatile uint32_t g_fast_direct_guard;
 static volatile uint32_t g_mig_steps;
 static volatile uint32_t g_notify_hits;
 static volatile uint32_t g_notifier_started;
@@ -248,6 +251,27 @@ AsyncEnd
 AsyncFast(void, task_fast_heap, (void))
 {
     ++g_fast_heap_runs;
+}
+AsyncEnd
+
+/* 同一任务内的嵌套 AsyncFast 直接调用：内层 yield/退出后必须回到外层，不能结束任务。 */
+AsyncFast(void, fast_direct_inner, (void))
+{
+    for (uint32_t i = 0; i < 2u; ++i) {
+        Async_Yield();
+    }
+    g_fast_direct_inner_done = 1u;
+}
+AsyncEnd
+
+AsyncFast(void, fast_direct_outer, (void))
+{
+    volatile uint32_t guard = 0xD1EC7000u;
+    fast_direct_inner();
+    if (guard == 0xD1EC7000u) {
+        ++g_fast_direct_guard;
+    }
+    g_fast_direct_outer_done = 1u;
 }
 AsyncEnd
 
@@ -416,6 +440,13 @@ Async(void, runner, (void))
     check(Async_TaskCreate(task_fast_heap) == ASYNC_OK, "create fast heap", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_fast_heap_runs == 1, "fast heap TCB ran", g_fast_heap_runs);
+
+    /* 6.7) 同一任务内直接嵌套 AsyncFast：内层退出不得结束任务 */
+    check(Async_TaskCreateFast(fast_direct_outer) == ASYNC_OK, "create fast direct", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(10));
+    check(g_fast_direct_inner_done == 1 && g_fast_direct_outer_done == 1,
+          "nested fast direct exit", g_fast_direct_inner_done + g_fast_direct_outer_done);
+    check(g_fast_direct_guard == 1, "nested fast direct guard", g_fast_direct_guard);
 
     /* 7) asyncFast 嵌套：inner 存活时 outer 可运行但不能退出 */
     check(Async_TaskCreateFast(task_fast_outer) == ASYNC_OK, "create fast outer", 1);

@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1140" viewBox="0 0 1720 1140" role="img" aria-label="任务模型时间轴：创建 / 调度 / 等待 / 恢复 / 退出（实测 SP、heap、调用链）">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/></marker><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/></marker><style>text{font-family:'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif;fill:#1f2937} .mono{font-family:'Cascadia Code','Consolas','DejaVu Sans Mono',monospace} .small{font-size:12px;fill:#6b7280}</style></defs>
+<rect x="0" y="0" width="1720" height="1140" rx="0" fill="#f8fafc" stroke="none" stroke-width="1.5"/>
+<text x="28" y="38" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="25" fill="#1f2937" font-weight="700" text-anchor="start">任务模型时间轴：创建 / 调度 / 等待 / 恢复 / 退出（实测 SP、heap、调用链）</text>
+<text x="28" y="63" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#6b7280" font-weight="400" text-anchor="start">同一 outer→inner→普通 helper 示例；左=Async，右=AsyncFast；S10 为 inner 即将挂起前的快照；S12 已回到 control</text>
+<rect x="25" y="88" width="185" height="38" rx="6" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="37" y="112" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">时间 / 动作</text>
+<rect x="215" y="88" width="735" height="38" rx="6" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="227" y="112" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1e3a8a" font-weight="700" text-anchor="start">Async（帧/TCB 在 heap；共享栈仅 helper 临时使用）</text>
+<rect x="960" y="88" width="735" height="38" rx="6" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="972" y="112" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#166534" font-weight="700" text-anchor="start">AsyncFast（帧/TCB 在共享栈；heap 仅 control + S4 临时 TCB）</text>
+<rect x="25" y="126" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="148" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S0</text>
+<text x="63" y="148" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">启动前</text>
+<text x="33" y="168" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">main 运行；无任务</text>
+<rect x="215" y="126" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="126" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="143" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: main；无任务</text>
+<text x="225" y="156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: —</text>
+<text x="225" y="169" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 0 B；peak 0</text>
+<text x="225" y="182" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FFE8；top=0x24080000</text>
+<text x="970" y="143" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: main；无任务</text>
+<text x="970" y="156" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: —</text>
+<text x="970" y="169" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 0 B；peak 0</text>
+<text x="970" y="182" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FFE8；top=0x24080000</text>
+<rect x="25" y="192" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="214" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S1</text>
+<text x="63" y="214" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">调度器入口</text>
+<text x="33" y="234" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">system 首次 LoopHook</text>
+<rect x="215" y="192" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="192" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="209" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: system；LoopHook</text>
+<text x="225" y="222" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: —</text>
+<text x="225" y="235" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 40 B（control TCB）</text>
+<text x="225" y="248" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FFC4；sb=0x2407FFC8；static TCB</text>
+<text x="970" y="209" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: system；LoopHook</text>
+<text x="970" y="222" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: —</text>
+<text x="970" y="235" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 40 B（control TCB）</text>
+<text x="970" y="248" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FFC4；sb=0x2407FFC8；static TCB</text>
+<rect x="25" y="258" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="280" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S2</text>
+<text x="63" y="280" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">control 入口</text>
+<text x="33" y="300" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">control 已迁移帧</text>
+<rect x="215" y="258" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="258" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="275" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control[heap]</text>
+<text x="225" y="288" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="225" y="301" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B = TCB40+帧80</text>
+<text x="225" y="314" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb=0x2407FFC8</text>
+<text x="970" y="275" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control[heap]</text>
+<text x="970" y="288" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="970" y="301" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B = TCB40+帧80</text>
+<text x="970" y="314" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb=0x2407FFC8；TCB=0x24000F00</text>
+<rect x="25" y="324" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="346" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S3</text>
+<text x="63" y="346" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">创建前</text>
+<text x="33" y="366" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">准备创建 outer</text>
+<rect x="215" y="324" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="324" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="341" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control</text>
+<text x="225" y="354" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="225" y="367" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="225" y="380" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb</text>
+<text x="970" y="341" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control</text>
+<text x="970" y="354" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="970" y="367" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="970" y="380" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb</text>
+<rect x="25" y="390" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="412" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S4</text>
+<text x="63" y="412" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">创建 outer 后</text>
+<text x="33" y="432" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">outer READY，尚未运行</text>
+<rect x="215" y="390" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="390" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="407" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control；outer READY</text>
+<text x="225" y="420" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="225" y="433" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 160 B（+outer TCB40）</text>
+<text x="225" y="446" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb</text>
+<text x="970" y="407" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control；outer READY</text>
+<text x="970" y="420" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control</text>
+<text x="970" y="433" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 160 B（+临时 outer TCB40）</text>
+<text x="970" y="446" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb</text>
+<rect x="25" y="456" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="478" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S5</text>
+<text x="63" y="478" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">outer 入口</text>
+<text x="33" y="498" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">调度运行 outer；入口迁移/任务开始</text>
+<rect x="215" y="456" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="456" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="473" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: outer[heap]；control WAIT</text>
+<text x="225" y="486" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer（control 挂起）</text>
+<text x="225" y="499" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 288 B（+outer 帧块128）</text>
+<text x="225" y="512" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；outer 帧在 heap</text>
+<text x="970" y="473" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: outer[stack]；control WAIT</text>
+<text x="970" y="486" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer</text>
+<text x="970" y="499" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B（临时 TCB 已释放）</text>
+<text x="970" y="512" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb=0x2407FF30；TCB=0x2407FFA0</text>
+<rect x="25" y="522" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="544" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S6</text>
+<text x="63" y="544" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">调用 inner 前</text>
+<text x="33" y="564" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">outer 即将直接调用 inner</text>
+<rect x="215" y="522" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="522" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="539" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: outer</text>
+<text x="225" y="552" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer</text>
+<text x="225" y="565" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 288 B</text>
+<text x="225" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；帧 heap</text>
+<text x="970" y="539" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: outer</text>
+<text x="970" y="552" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer</text>
+<text x="970" y="565" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="970" y="578" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FF30；outer 帧栈上</text>
+<rect x="25" y="588" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="610" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S7</text>
+<text x="63" y="610" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">inner 入口</text>
+<text x="33" y="630" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">嵌套协程直接调用（不是新任务）</text>
+<rect x="215" y="588" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="588" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="605" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner[heap]</text>
+<text x="225" y="618" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="225" y="631" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 440 B（+inner 帧块152）</text>
+<text x="225" y="644" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；两层帧在 heap</text>
+<text x="970" y="605" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner[stack]</text>
+<text x="970" y="618" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="970" y="631" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B（无新帧分配）</text>
+<text x="970" y="644" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FEA0；inner 帧144 B</text>
+<rect x="25" y="654" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="676" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S8</text>
+<text x="63" y="676" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">普通 helper</text>
+<text x="33" y="696" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">inner 调用普通 C 函数</text>
+<rect x="215" y="654" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="654" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="671" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: helper（普通函数）</text>
+<text x="225" y="684" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner → helper</text>
+<text x="225" y="697" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 440 B（helper 不分配）</text>
+<text x="225" y="710" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FFA0（helper 40 B）</text>
+<text x="970" y="671" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: helper（普通函数）</text>
+<text x="970" y="684" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner → helper</text>
+<text x="970" y="697" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B（helper 不分配）</text>
+<text x="970" y="710" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FE78（helper 40 B）</text>
+<rect x="25" y="720" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="742" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S9</text>
+<text x="63" y="742" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">helper 返回</text>
+<text x="33" y="762" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">回到 inner；helper 帧释放</text>
+<rect x="215" y="720" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="720" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="737" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner</text>
+<text x="225" y="750" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="225" y="763" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 440 B</text>
+<text x="225" y="776" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；helper 帧已回弹</text>
+<text x="970" y="737" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner</text>
+<text x="970" y="750" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="970" y="763" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="970" y="776" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FEA0；helper 帧已回弹</text>
+<rect x="25" y="786" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="808" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S10</text>
+<text x="63" y="808" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">inner 挂起前</text>
+<text x="33" y="828" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">即将 Async_Yield/wait；control READY</text>
+<rect x="215" y="786" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="786" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="803" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner（挂起前）</text>
+<text x="225" y="816" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner；帧保持</text>
+<text x="225" y="829" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 440 B</text>
+<text x="225" y="842" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；phase=1</text>
+<text x="970" y="803" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner（挂起前）</text>
+<text x="970" y="816" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner；栈帧保持</text>
+<text x="970" y="829" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="970" y="842" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FEA0；TCB 仍 0x2407FFA0</text>
+<rect x="25" y="852" width="185" height="66" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="874" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S11</text>
+<text x="63" y="874" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">inner 恢复</text>
+<text x="33" y="894" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">yield 返回；继续执行</text>
+<rect x="215" y="852" width="735" height="66" rx="10" fill="#f1f7ff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="852" width="735" height="66" rx="10" fill="#f0fdf4" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="869" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner（恢复后）</text>
+<text x="225" y="882" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="225" y="895" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 440 B</text>
+<text x="225" y="908" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb；phase=2</text>
+<text x="970" y="869" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: inner（恢复后）</text>
+<text x="970" y="882" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: outer → inner</text>
+<text x="970" y="895" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B</text>
+<text x="970" y="908" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=0x2407FEA0；phase=2</text>
+<rect x="25" y="918" width="185" height="66" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="33" y="940" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">S12</text>
+<text x="63" y="940" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">outer 退出</text>
+<text x="33" y="960" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="9.5" fill="#6b7280" font-weight="400" text-anchor="start">inner/outer 退出；control 恢复</text>
+<rect x="215" y="918" width="735" height="66" rx="10" fill="#f8fbff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="960" y="918" width="735" height="66" rx="10" fill="#f8fef9" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="225" y="935" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control</text>
+<text x="225" y="948" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control（outer 已退出）</text>
+<text x="225" y="961" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B；帧/TCB 释放</text>
+<text x="225" y="974" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb=0x2407FFC8</text>
+<text x="970" y="935" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">运行: control</text>
+<text x="970" y="948" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">链: control（outer 已退出）</text>
+<text x="970" y="961" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">heap: 120 B；栈帧/TCB 回收</text>
+<text x="970" y="974" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="10.5" fill="#1e293b" font-weight="400" text-anchor="start">栈: SP=sb=0x2407FFC8</text>
+<rect x="25" y="996" width="1670" height="84" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="39" y="1018" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">读图要点</text>
+<text x="39" y="1038" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start">1) 粗体运行者即当前活跃调用链；挂起帧在 heap（Async）或共享栈（AsyncFast）中保持，不随运行者切换而释放。</text>
+<text x="39" y="1056" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start">2) S10 是 inner 即将挂起前的快照；yield 后 control 短暂运行，仅执行 Async_Yield（无 C 调用），外层/内层帧保持不变；S12 才恢复 SP=stack_base。</text>
+<text x="39" y="1074" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start">3) S4→S5：Async 在 S5 才把 outer 帧放入 heap；Fast 在 S4 分配临时 TCB，S5 由入口 wrapper 迁到栈并释放。S7 是嵌套直接调用，不创建新任务/TCB。</text>
+</svg>

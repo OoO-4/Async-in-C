@@ -9,7 +9,7 @@
 **项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 
-> 图解：内存模型、任务生命周期、链式/交替流程、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
+> 图解：实测内存快照、任务时间轴、无堆模型、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
 `v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
@@ -54,43 +54,61 @@
 | 延时/组合等待 | 无 | 无 | 无序表 O(1) 插入 + 按需归并排序 |
 | `Async_Now()` | 无 | 无 | 固定 4 次读 + 解码；边界 <1ms 且不回退 |
 
-### 2.1 图解：内存模型
+### 2.1 实测内存快照（Async vs AsyncFast）
 
-![内存模型：Async / AsyncFast / FreeRTOS](docs/images/memory-layout.svg)
+![实测内存快照：outer→inner→普通 helper](docs/images/memory-snapshots.svg)
 
-| 模式 | Heap | 共享栈（MSP） | TCB 位置 | 帧位置 |
-| --- | --- | --- | --- | --- |
-| Async | TCB 40 B + 每层帧独立 heap | 仅当前调用/ISR（水位不随 N 增长） | heap | 每层 heap |
-| AsyncFast（FastCreate） | 稳态 0；创建瞬间临时 TCB | 入口 wrapper 帧 + 每层帧 | 入口 wrapper 栈帧（每任务一次，32 B） | 共享栈 |
-| FreeRTOS 对照 | TCB + worker 私有栈（含 idle/控制） | 独立 MSP，仅 ISR/异常 | heap | heap 私有栈 |
-| 完全无堆 | 0（malloc/free 禁止） | 入口 wrapper 帧 + 每层帧 | 入口 wrapper 栈帧或静态 TCB | 共享栈 |
+固定实测场景：`control(Async) → outer → inner → normal_helper`，同一函数体分别编译为
+Async / AsyncFast；`inner` 在 helper 返回后 `Async_Yield()` 一次；S0–S12 采集 SP/FP、
+stack_base、heap current/peak、TCB。N=1、size64；实测 `mismatch=0`、`CFSR=0`。
 
-同功能链式 A/B（N=4、size64）：Async heap 984 B / stack 176 B；AsyncFast heap 192 B /
-stack 872 B；FreeRTOS heap 5400 B（含 worker 私有栈）+ MSP 88 B。注意 FreeRTOS 的 worker
-栈在 heap，MSP 88 B 不能与 Async 共享栈 176 B 直接当作同类 stack 比较。详见
-[DIAGRAMS.md](docs/DIAGRAMS.md) 与 [RAM_REPORT.md](docs/RAM_REPORT.md) §4.2。
+| 项 | Async | AsyncFast |
+| --- | --- | --- |
+| control 基线 | TCB 40 + 帧 72（块 80）= 120 B | 同左（control 仍是 Async） |
+| outer | heap TCB 40 + 帧 120（块 128） | 入口 wrapper 栈 TCB 32 B + 栈帧 112 B；S4 临时 heap TCB 40 → S5 释放 |
+| inner（嵌套直接调用，非新任务） | heap 帧 144（块 152）；无新 TCB | 栈帧 144 B；TCB 仍为 outer 的 0x2407FFA0 |
+| 普通 helper | 共享栈 40 B，不迁移/不分配 | 共享栈 40 B，不迁移/不分配 |
+| 峰值 heap | 440 B（120+168+152） | 120 B（峰值 160 仅 S4 临时 TCB） |
+| 栈水位（S8） | 56 B 启动 + 40 B helper | 56 + wrapper/TCB 40 + outer 112 + inner 144 + helper 40 |
+| 退出后 | heap 120 B；SP=stack_base | heap 120 B；SP=stack_base；栈帧/TCB 回收 |
 
-### 2.2 图解：任务生命周期
+地址（实测）：Async heap 0x24000E28..0x24000FE0，outer TCB 0x24000EA8，inner 帧 FP 0x24000F50；
+AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helper SP 0x2407FE78；
+`stack_base` 前/后均为 0x2407FFC8。完整 S0–S12 表见
+[examples/bench/h750_memflow/RESULT.md](examples/bench/h750_memflow/RESULT.md)；
+无堆/静态区见 §4.1 与 [DIAGRAMS.md](docs/DIAGRAMS.md)。
 
-![任务生命周期：Async vs AsyncFast](docs/images/task-lifecycle.svg)
+### 2.2 任务模型时间轴（创建 / 调度 / 等待）
 
-- **Async**：创建时 heap TCB → 入口 malloc 帧并拷贝、SP 回 `stack_base` → 挂起时帧在 heap →
-  退出时拷回/free → `TaskExit` free TCB。任意挂起/任意退出顺序。
-- **AsyncFast**：创建时临时 heap TCB（或 `FastStatic` 的静态 bootstrap）→ 入口 wrapper
-  把 TCB 迁到栈帧并释放旧 TCB → 宏只记录每层 scope、帧留共享栈 → `ExitFast` 检查
-  `fast_top`（LIFO）、恢复 `stack_base` → `ExitCurrentFastTask` 在帧回收前切走。
-- AsyncFast 外层可在内层存活时运行/挂起，但不能提前返回；不能同时挂起多个同级 fast 任务
-  （需链式嵌套或逐个创建/等待）。完整说明见 [DIAGRAMS.md](docs/DIAGRAMS.md)。
+![任务模型时间轴](docs/images/task-timeline.svg)
 
-### 2.3 图解：链式 A/B 与交替退出
+- **S0→S2**：main 启动 → system 首次 LoopHook → control 入口；S1 heap 只有 control TCB 40 B，
+  S2 为 control TCB+帧 120 B；`stack_base=0x2407FFC8`。
+- **S3→S5 创建/调度**：S4 创建 outer 后 heap 160（Async +TCB40；Fast +临时 TCB40）；
+  S5 调度 outer：Async 帧 120 进 heap（heap 288）；Fast 临时 TCB 释放、TCB 落到入口栈帧
+  0x2407FFA0，outer SP=0x2407FF30。
+- **S6→S9 嵌套与普通调用**：inner 直接调用，Async 增 heap 帧（440）、Fast 栈帧向下
+  （SP 0x2407FEA0）；helper 期间 SP 再降 40 B（Async 0x2407FFA0 / Fast 0x2407FE78），
+  返回即回弹；调用链 `outer → inner → helper`。
+- **S10→S12 等待/恢复/退出**：S10 为 inner 挂起前快照；帧保持（Async heap 440 / Fast 栈）；
+  S11 恢复；S12 outer 退出后 control 恢复，SP 回到 `stack_base`，heap 120 B。
+- 链式/交替流程数据（N=4）：Async heap 984/stack 176；AsyncFast heap 192/stack 872；
+  2N 交替 peak 992/stack 904；详见 `RAM_REPORT.md` §4.0/§4.3。
 
-![任务流程：链式 A/B 与交替退出](docs/images/task-flow.svg)
+### 2.3 前后对照（S3 → S12）
 
-- 同功能链式 A/B：`task(i)` 创建 `task(i+1)` 后等待，N 个任务全部同时挂起、LIFO 退出；
-  唯一差别是帧/TCB 放在 heap（Async）还是共享栈（AsyncFast）。
-- 2N 同时挂起交替：先建 Fast 链 F0..F3，再在边界下建 Async A0..A3；F0 在内层存活时
-  先运行后重新挂起；退出顺序 A0、F3、A1、F2、…；N=4 peak 992 B、stack 904 B、mismatch=0。
-- 查看/复现：`./examples/bench/h750_chain/run.ps1`、`./examples/bench/h750_ram/run.ps1 -Alternate`。
+| 点 | Async heap / 活跃链 | AsyncFast heap / 活跃链 |
+| --- | --- | --- |
+| S3 创建前 | 120 B；control | 120 B；control |
+| S4 创建 outer 后 | 160 B（+TCB40）；control | 160 B（+临时 TCB40）；control |
+| S5 outer 入口 | 288 B；outer（control 挂起） | 120 B；outer（临时 TCB 释放） |
+| S7 inner 入口 | 440 B；outer→inner | 120 B；outer→inner（栈帧） |
+| S8 helper 内部 | 440 B；outer→inner→helper（栈 40 B） | 120 B；outer→inner→helper（栈 40 B） |
+| S10 inner 挂起前 | 440 B；帧保持 | 120 B；栈帧保持 |
+| S12 outer 退出后 | 120 B；control | 120 B；control |
+
+详细内存动作与任务流程见 [DIAGRAMS.md](docs/DIAGRAMS.md)；旧的高层内存图/生命周期图/链式图
+已由上面的实测快照与时间轴替换。
 
 ### 2.4 图解：怎么选 API
 
@@ -291,6 +309,7 @@ QEMU 无堆回归：
 | 真机调试 | `.\tools\debug-h750.ps1` | PASS |
 | RAM 水位线/交替 | `./examples/bench/h750_ram/run.ps1` | PASS：持久/同时挂起交替，理论一致 |
 | Async/AsyncFast 同功能 A/B | `./examples/bench/h750_chain/run.ps1` | PASS：仅帧位置差异（heap vs stack） |
+| 实测内存快照/时间轴 | `./examples/bench/h750_memflow/run.ps1` | PASS：Async/Fast 各 S0–S12，mismatch=0 |
 | TCM/ITCM/跳板 | `./examples/bench/h750_stack/run.ps1` | PASS：AXI/DTCM/StaticTcm/CodeItcm |
 | 新旧定时器队列 | `./examples/bench/h750_timer/run.ps1` | PASS：4 组合独立重测 |
 | 内部 Flash 运行 | `./examples/bench/h750_flash/run.ps1` | PASS：镜像保留，不改选项字节 |
@@ -373,14 +392,14 @@ FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYI
 
 | 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 237 / 69 | 425 / 144 | 1893 / 770 | 0 / 92 |
-| ITCM 代码 + AXI 栈/静态 | 149 / 69 | 316 / 131 | 1226 / 747 | 0 / 92 |
-| ITCM 代码 + DTCM 栈（静态 AXI） | 113 / 72 | 213 / 127 | 1010 / 745 | 0 / 0 |
-| ITCM 代码 + DTCM 栈/静态 TCM | 72 / 72 | 127 / 127 | 741 / 761 | 0 / 0 |
+| AXI 代码 + AXI 栈/静态 | 218 / 70 | 415 / 129 | 1980 / 798 | 0 / 92 |
+| ITCM 代码 + AXI 栈/静态 | 149 / 71 | 316 / 131 | 1258 / 770 | 0 / 92 |
+| ITCM 代码 + DTCM 栈（静态 AXI） | 110 / 74 | 213 / 127 | 1041 / 775 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 74 | 127 / 127 | 771 / 771 | 0 / 0 |
 
-代码/向量放 ITCM 后 Cache 关收益最大；全部 TCM（ITCM 代码 + DTCM 数据/栈）时 Cache 开/关基本一致。
-DTCM 栈单独测试：Cache 关 205/327/1907，Cache 开 72/141/768；静态变量/heap 也搬 DTCM 后
-Cache 关 166/246/1428。详见 `examples/bench/h750_stack/RESULT.md`（快速任务 TCB 在入口 wrapper 栈帧）。
+代码/向量放 ITCM 后 Cache 关收益最大；全部 TCM（ITCM 代码 + DTCM 数据/栈）时 Cache 开/关一致。
+DTCM 栈单独测试：Cache 关 185/327/1760，Cache 开 73/126/804；静态变量/heap 也搬 DTCM 后
+Cache 关 161/245/1449。详见 `examples/bench/h750_stack/RESULT.md`（快速任务 TCB 在入口 wrapper 栈帧）。
 
 ### 6.6 新旧软件定时器队列（独立固件，32 节点，8 轮平均）
 

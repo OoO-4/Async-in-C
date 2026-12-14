@@ -26,6 +26,13 @@
 - AsyncFast heap 只剩 40 B 临时 TCB，帧与 TCB 都在栈；全部配置 mismatch=0；
 - 详见 [examples/bench/h750_chain/README.md](bench/h750_chain/README.md)。
 
+## `bench/h750_memflow` — 实测内存快照 / 任务时间轴
+
+- 同一函数体 `control(Async)→outer→inner→普通 helper` 分别编译 Async/AsyncFast；
+- S0–S12 采集 SP/FP、stack_base、heap、TCB；覆盖调度器入口、创建、嵌套、普通调用、等待、退出；
+- S8：Async SP=0x2407FFA0 / heap440；Fast SP=0x2407FE78 / heap120；两模式 mismatch=0；
+- 详细数据见 [bench/h750_memflow/RESULT.md](bench/h750_memflow/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md)。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；
@@ -77,10 +84,10 @@
 
 | 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 237 / 69 | 425 / 144 | 1893 / 770 | 0 / 92 |
-| ITCM 代码 + AXI 栈/静态 | 149 / 69 | 316 / 131 | 1226 / 747 | 0 / 92 |
-| ITCM 代码 + DTCM 栈 | 113 / 72 | 213 / 127 | 1010 / 745 | 0 / 0 |
-| ITCM 代码 + DTCM 栈/静态 TCM | 72 / 72 | 127 / 127 | 741 / 761 | 0 / 0 |
+| AXI 代码 + AXI 栈/静态 | 218 / 70 | 415 / 129 | 1980 / 798 | 0 / 92 |
+| ITCM 代码 + AXI 栈/静态 | 149 / 71 | 316 / 131 | 1258 / 770 | 0 / 92 |
+| ITCM 代码 + DTCM 栈 | 110 / 74 | 213 / 127 | 1041 / 775 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 74 | 127 / 127 | 771 / 771 | 0 / 0 |
 
 详见 [examples/bench/h750_stack/RESULT.md](bench/h750_stack/RESULT.md)。
 
