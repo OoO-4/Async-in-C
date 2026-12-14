@@ -8,6 +8,7 @@ param(
     [string] $Stack = 'axi',
     [int] $Port = 61234,
     [int] $TimeoutSeconds = 120,
+    [switch] $StaticTcm,
     [switch] $NoBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -33,7 +34,7 @@ $scriptDir = $PSScriptRoot
 $scriptDir = (Resolve-Path -LiteralPath $scriptDir).Path
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..\..')).Path
 if (-not $NoBuild) {
-    & (Join-Path $scriptDir 'build.ps1')
+    & (Join-Path $scriptDir 'build.ps1') -StaticTcm:$StaticTcm
     if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' }
 }
 $elf = Join-Path $scriptDir 'stack_bench.elf'
@@ -45,8 +46,9 @@ $cp = (Get-ChildItem -LiteralPath $cub -Directory -Filter 'com.st.stm32cube.ide.
 $gdb = (Get-ChildItem -LiteralPath $cub -Directory -Filter 'com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.*' | Select-Object -First 1).FullName + '\tools\bin\arm-none-eabi-gdb.exe'
 foreach ($p in @($gs, $gdb)) { if (-not (Test-Path -LiteralPath $p)) { Stop-Run ('missing tool: ' + $p) } }
 
+if ($StaticTcm -and $Stack -ne 'dtcm') { Stop-Run '-StaticTcm requires -Stack dtcm' 2 }
 $stackTop = if ($Stack -eq 'dtcm') { '0x20020000' } else { '0x24080000' }
-$outDir = Join-Path $scriptDir ('out-' + $Stack)
+$outDir = Join-Path $scriptDir $(if ($StaticTcm) { 'out-dtcm-static' } else { 'out-' + $Stack })
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $gdbScript = Join-Path $outDir 'run.gdb'
 $gdbText = @"

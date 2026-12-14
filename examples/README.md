@@ -16,7 +16,7 @@
 - 任务数量/深度/体型参数化；`run.ps1 -TaskCount N -TaskDepth D -TaskSize S [-Fast]`；
 - FreeRTOS 用 `xTaskCreate` 私有栈 + heap_4，测 heap 已用和
   `uxTaskGetStackHighWaterMark`；
-- 交替完成 `-Alternate`：Async/Fast 各一批轮换 3 轮，检查 current 回基线、peak 对理论；
+- 交替模式 `-Alternate`：N 个 Async + N 个 Fast 同时挂起后交替退出；检查 current 回基线、peak 对理论；
 - 详细理论/实测见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md) 与 [docs/TEST_AUDIT.md](../docs/TEST_AUDIT.md)。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
@@ -30,7 +30,7 @@
 - AXI SRAM 共享栈（D-Cache）vs DTCM 共享栈；
 - AXI + D-Cache 开时栈上 GCC nested-function 跳板需 clean/invalidate（约 91 cycles）；
   DTCM 无需维护，跳板直接执行；
-- 运行：`run.ps1 -Stack axi` / `-Stack dtcm`。
+- 运行：`run.ps1 -Stack axi` / `-Stack dtcm`；静态变量/heap 一起放 DTCM：`-Stack dtcm -StaticTcm`。
 
 ## `bench/h750_flash` — Flash 简单运行测试
 

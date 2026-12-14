@@ -104,10 +104,20 @@ static AsyncTcb *AsyncScheduler_NextRunnable(void)
  * - 系统任务使用自己的 sp 快照。 */
 static void AsyncScheduler_PrepareSwitch(AsyncTcb *next)
 {
-    if (!next || next == &async_kernel.system) {
+    if (!next) {
         return;
     }
-    next->sp = async_kernel.stack_base;
+    if (next == &async_kernel.system) {
+        /* 系统任务也必须在当前共享栈边界以下运行，否则会覆盖挂起的 fast 帧。 */
+        next->sp = async_kernel.stack_base;
+        return;
+    }
+    if (!next->fast || next->fast != async_kernel.fast_top) {
+        /* Async 任务从边界运行；非栈顶 fast 也必须放到当前边界，避免覆盖内层帧。 */
+        next->sp = async_kernel.stack_base;
+    }
+    /* 栈顶 fast 恢复其上次挂起时保存的 SP（可能位于当前边界以下，
+     * 例如外层 fast 曾在内层存活期间运行过）；不要强行抬高。 */
 }
 
 static AsyncTcb *AsyncScheduler_PickNext(void)

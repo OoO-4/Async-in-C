@@ -27,7 +27,7 @@
 #ifndef ALT_MODE
 #define ALT_MODE 0
 #endif
-#define ALT_ROUNDS 3u
+#define ALT_ROUNDS 2u
 #ifndef STACK_PAINT_BYTES
 #define STACK_PAINT_BYTES (16u * 1024u)
 #endif
@@ -51,15 +51,20 @@ typedef struct {
     volatile uint32_t fast_mode;
     volatile uint32_t alt_mode;
     volatile uint32_t alt_baseline;
-    volatile uint32_t alt_async_current;
-    volatile uint32_t alt_async_peak;
-    volatile uint32_t alt_fast_current;
-    volatile uint32_t alt_fast_peak;
-    volatile uint32_t alt_expected_async;
-    volatile uint32_t alt_expected_fast;
+    volatile uint32_t alt_current;
+    volatile uint32_t alt_peak;
+    volatile uint32_t alt_expected_peak;
     volatile uint32_t alt_stack_used;
+    volatile uint32_t alt_stack_r1;
+    volatile uint32_t alt_stack_r2;
+    volatile uint32_t alt_stack_base_before;
+    volatile uint32_t alt_stack_base_after;
     volatile uint32_t alt_rounds;
     volatile uint32_t alt_mismatch;
+    volatile uint32_t alt_fast_early;
+    volatile uint32_t alt_a_started;
+    volatile uint32_t alt_f_started;
+    volatile uint32_t alt_fast_ran;
 } Result;
 
 volatile Result g_result __attribute__((section(".result"), used, aligned(4)));
@@ -214,6 +219,29 @@ static AsyncWaitable g_control_wait;
 static volatile uint32_t g_ready;
 static volatile uint32_t g_done;
 
+#if ALT_MODE
+static AsyncSubject g_a_subj[TASK_COUNT];
+static AsyncSubject g_f_subj[TASK_COUNT];
+static AsyncWaitable g_a_wait[TASK_COUNT];
+static AsyncWaitable g_f_wait[TASK_COUNT];
+static volatile uint32_t g_a_next;
+static volatile uint32_t g_f_next;
+static volatile uint32_t g_a_started;
+static volatile uint32_t g_f_started;
+static volatile uint32_t g_a_done[TASK_COUNT];
+static volatile uint32_t g_f_done[TASK_COUNT];
+static volatile uint32_t g_f_ran[TASK_COUNT];
+static volatile uint32_t g_f_allow[TASK_COUNT];
+static volatile uint32_t g_f_early;
+static volatile uint32_t g_f_local_ok;
+#endif
+
+static bool cond_go(size_t index, size_t user)
+{
+    (void)user;
+    return index == 1u;
+}
+
 static bool cond_never(size_t index, size_t user)
 {
     (void)index;
@@ -240,27 +268,46 @@ static uint32_t __attribute__((noinline)) depth_probe(uint32_t depth)
 #if ALT_MODE
 Async(void, alt_async_worker, (void))
 {
-    uint32_t id = g_ready++;
+    uint32_t id = g_a_next++;
     volatile uint8_t body[TASK_SIZE];
     for (uint32_t i = 0; i < TASK_SIZE; ++i) {
         body[i] = (uint8_t)(id + i);
     }
     (void)depth_probe(TASK_DEPTH);
     g_sink = body[id % TASK_SIZE];
-    ++g_done;
+    volatile uint32_t guard = 0x13579BDFu;
+    ++g_a_started;
+    Async_Wait(&g_a_wait[id]);
+    if (guard == 0x13579BDFu) {
+        ++g_f_local_ok;
+    }
+    ++g_a_done[id];
 }
 AsyncEnd
 
 AsyncFast(void, alt_fast_worker, (void))
 {
-    uint32_t id = g_ready++;
+    uint32_t id = g_f_next++;
     volatile uint8_t body[TASK_SIZE];
     for (uint32_t i = 0; i < TASK_SIZE; ++i) {
         body[i] = (uint8_t)(id + i);
     }
     (void)depth_probe(TASK_DEPTH);
     g_sink = body[id % TASK_SIZE];
-    ++g_done;
+    volatile uint32_t guard = 0x2468ACE0u;
+    ++g_f_started;
+    Async_Wait(&g_f_wait[id]);
+    ++g_f_ran[id];
+    if (!g_f_allow[id]) {
+        if (id == 0u) {
+            ++g_f_early;
+        }
+        Async_Wait(&g_f_wait[id]);
+    }
+    if (guard == 0x2468ACE0u) {
+        ++g_f_local_ok;
+    }
+    ++g_f_done[id];
 }
 AsyncEnd
 #elif FAST_MODE
@@ -306,57 +353,125 @@ Async(void, control, (void))
     }
     (void)Async_WaitInstall(&g_control_wait, cond_never, 0, NULL, 0);
 #if ALT_MODE
-    /* 交替完成：Async 一批完成后释放，再 AsyncFast 一批，重复 ALT_ROUNDS 次。
-     * 每批结束后 heap current 必须回到基线；peak 与理论值比较。 */
+    /* 同时挂起 N 个 Async + N 个 AsyncFast，交替执行/退出；两轮验证恢复。 */
+    for (uint32_t i = 0; i < TASK_COUNT; ++i) {
+        AsyncSubject_Init(&g_a_subj[i], NULL);
+        AsyncSubject_Init(&g_f_subj[i], NULL);
+        AsyncSubject *sa[1] = {&g_a_subj[i]};
+        AsyncSubject *sf[1] = {&g_f_subj[i]};
+        (void)Async_WaitInstall(&g_a_wait[i], cond_go, 0, sa, 1);
+        (void)Async_WaitInstall(&g_f_wait[i], cond_go, 0, sf, 1);
+    }
     const uint32_t baseline = g_heap_current;
-    const uint32_t expected_async = baseline + TASK_COUNT * 40u + (56u + (uint32_t)TASK_SIZE);
-    const uint32_t expected_fast = baseline + TASK_COUNT * 40u;
-    uint32_t mismatch = 0;
-    uint32_t async_cur = 0, async_peak = 0, fast_cur = 0, fast_peak = 0, overall_peak = 0;
+    const uint32_t stack_before = (uint32_t)async_kernel.stack_base;
+    /* Async worker 帧含 Wait 局部变量/guard：payload=88+TASK_SIZE；Fast 只有 TCB。 */
+    const uint32_t frame_payload = 88u + (uint32_t)TASK_SIZE;
+    const uint32_t expected_peak =
+        baseline + TASK_COUNT * (40u + frame_payload + 8u) + TASK_COUNT * 40u;
+    uint32_t mismatch = 0, overall_peak = 0, stack_r1 = 0, stack_r2 = 0;
+    uint32_t fast_early = 0, total_ran = 0, local_ok = 0;
+    g_f_local_ok = 0;
     for (uint32_t round = 0; round < ALT_ROUNDS; ++round) {
-        g_done = 0;
+        g_a_next = g_f_next = 0;
+        g_a_started = g_f_started = 0;
+        g_f_early = 0;
+        for (uint32_t i = 0; i < TASK_COUNT; ++i) {
+            g_a_done[i] = g_f_done[i] = g_f_ran[i] = g_f_allow[i] = 0u;
+        }
         g_heap_peak = g_heap_current;
+
+        /* 1) 先建立 AsyncFast 嵌套链：F0..F_last 全部挂起。 */
+        for (uint32_t i = 0; i < TASK_COUNT; ++i) {
+            (void)Async_TaskCreate(alt_fast_worker);
+            while (g_f_started < i + 1u) {
+                Async_WaitFor(&g_control_wait, Async_Ms(1));
+            }
+            Async_WaitFor(&g_control_wait, Async_Ms(1));
+        }
+        Async_WaitFor(&g_control_wait, Async_Ms(2));
+
+        /* 2) 在 fast 栈边界之下创建 Async 任务并全部挂起。
+         * Fast 帧在上、Async 保存的栈区域在下，后续 Async 退出不会覆盖 Fast 帧。 */
         for (uint32_t i = 0; i < TASK_COUNT; ++i) {
             (void)Async_TaskCreate(alt_async_worker);
         }
-        while (g_done < TASK_COUNT) {
+        while (g_a_started < TASK_COUNT) {
             Async_WaitFor(&g_control_wait, Async_Ms(1));
         }
         Async_WaitFor(&g_control_wait, Async_Ms(2));
-        async_cur = g_heap_current;
-        async_peak = g_heap_peak;
 
-        g_done = 0;
-        g_heap_peak = g_heap_current;
-        for (uint32_t i = 0; i < TASK_COUNT; ++i) {
-            (void)Async_TaskCreate(alt_fast_worker);
-        }
-        while (g_done < TASK_COUNT) {
+        /* 3) 非 FIFO 执行：内层仍挂起时先唤醒外层 F0，它不能提前退出。 */
+        g_f_allow[0] = 0u;
+        Async_Notify(&g_f_subj[0]);
+        while (g_f_ran[0] < 1u) {
             Async_WaitFor(&g_control_wait, Async_Ms(1));
         }
+        Async_WaitFor(&g_control_wait, Async_Ms(1));
+        if (g_f_early == 0u) {
+            ++mismatch;
+        }
+        fast_early += g_f_early;
+
+        /* 4) 交替执行并退出：A0, F_last, A1, F_last-1, ... */
+        uint32_t ai = 0;
+        uint32_t fi = TASK_COUNT;
+        while (ai < TASK_COUNT || fi > 0u) {
+            if (ai < TASK_COUNT) {
+                Async_Notify(&g_a_subj[ai]);
+                while (g_a_done[ai] == 0u) {
+                    Async_WaitFor(&g_control_wait, Async_Ms(1));
+                }
+                ++ai;
+            }
+            if (fi > 0u) {
+                --fi;
+                g_f_allow[fi] = 1u;
+                Async_Notify(&g_f_subj[fi]);
+                while (g_f_done[fi] == 0u) {
+                    Async_WaitFor(&g_control_wait, Async_Ms(1));
+                }
+            }
+        }
         Async_WaitFor(&g_control_wait, Async_Ms(2));
-        fast_cur = g_heap_current;
-        fast_peak = g_heap_peak;
-        if (async_cur != baseline || fast_cur != baseline) {
-            ++mismatch;
+
+        uint32_t cur = g_heap_current;
+        uint32_t pk = g_heap_peak;
+        uint32_t st = stack_used();
+        uint32_t base_after = (uint32_t)async_kernel.stack_base;
+        if (cur != baseline) ++mismatch;
+        if (pk != expected_peak) ++mismatch;
+        if (base_after != stack_before) ++mismatch;
+        if (round == 0u) {
+            stack_r1 = st;
+        } else {
+            stack_r2 = st;
+            if (st != stack_r1) ++mismatch;
         }
-        if (async_peak != expected_async || fast_peak != expected_fast) {
-            ++mismatch;
+        if (pk > overall_peak) overall_peak = pk;
+        for (uint32_t i = 0; i < TASK_COUNT; ++i) {
+            total_ran += g_f_ran[i];
         }
-        if (async_peak > overall_peak) overall_peak = async_peak;
-        if (fast_peak > overall_peak) overall_peak = fast_peak;
+        local_ok = g_f_local_ok;
+    }
+    if (local_ok != 2u * TASK_COUNT * ALT_ROUNDS) {
+        ++mismatch;
     }
     g_result.alt_mode = 1u;
     g_result.alt_baseline = baseline;
-    g_result.alt_async_current = async_cur;
-    g_result.alt_async_peak = async_peak;
-    g_result.alt_fast_current = fast_cur;
-    g_result.alt_fast_peak = fast_peak;
-    g_result.alt_expected_async = expected_async;
-    g_result.alt_expected_fast = expected_fast;
+    g_result.alt_current = g_heap_current;
+    g_result.alt_peak = overall_peak;
+    g_result.alt_expected_peak = expected_peak;
     g_result.alt_stack_used = stack_used();
+    g_result.alt_stack_r1 = stack_r1;
+    g_result.alt_stack_r2 = stack_r2;
+    g_result.alt_stack_base_before = stack_before;
+    g_result.alt_stack_base_after = (uint32_t)async_kernel.stack_base;
     g_result.alt_rounds = ALT_ROUNDS;
     g_result.alt_mismatch = mismatch;
+    g_result.alt_fast_early = fast_early;
+    g_result.alt_a_started = g_a_started;
+    g_result.alt_f_started = g_f_started;
+    g_result.alt_fast_ran = total_ran;
     g_result.heap_current = g_heap_current;
     g_result.heap_peak = overall_peak;
     g_result.heap_allocs = g_heap_allocs;
@@ -366,7 +481,7 @@ Async(void, control, (void))
     g_result.task_count = TASK_COUNT;
     g_result.task_depth = TASK_DEPTH;
     g_result.task_size = TASK_SIZE;
-    g_result.ready = g_done;
+    g_result.ready = g_a_started;
     g_result.fast_mode = 0u;
     g_result.magic = MAGIC_DONE;
     bench_done();

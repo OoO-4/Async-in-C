@@ -1,6 +1,6 @@
 # FreeRTOS 同逻辑 H750 DWT 实测结果
 
-- 日期：2026-12-13
+- 日期：2026-12-14（v0.2.8 重测）
 - 板卡：STM32H750VBTX，RAM 加载，不写 Flash
 - Kernel：FreeRTOS-Kernel `f388a5c`，ARM_CM7/r0p1 + heap_4
 - 命令：`.\examples\bench\freertos_h750\run.ps1`；480 MHz 加 `-Clock480`
@@ -15,7 +15,7 @@
 | 延时等待 2 ms | 127933（1999 µs） | 127960（1999.5 µs） |
 | 组合等待 1ms+10ms | 63176（987.2 µs） | 63607（993.9 µs） |
 
-N 任务 Yield（64 MHz，Cache 关/开）：n=2 349/188，n=3 350/188，n=4 352/189，
+N 任务 Yield（64 MHz，Cache 关/开）：n=2 354/188，n=3 350/188，n=4 352/189，
 n=5 353/190，n=6 352/190，n=7 352/190，n=8 355/190，n=9 354/190，n=10 354/190。
 
 ## 480 MHz（HSI PLL，480 002 cycles/tick）

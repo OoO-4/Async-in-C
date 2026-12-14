@@ -6,7 +6,7 @@
 > **协作式调度 + Async 自动按需堆帧 + AsyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.7（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
+**项目状态：相对稳定版本 v0.2.8（分支 `v0.2`；同一提交的开发分支为 `refactor/v2.3`）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 `main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
@@ -166,17 +166,17 @@ Async_TaskCreateStatic(&tcb, task_fn);
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
-**Async v2.3**（`examples/bench/h750`；除标注外为 v0.2.7 标准项，N/timer/480 为 v0.2.2）：
+**Async v2.3**（`examples/bench/h750`；除标注外为 v0.2.8 标准项，N/timer/480 为 v0.2.2）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
 | I-Cache / D-Cache | off / off | on / on |
-| `Async_Now()` min/avg | 159 / 162 cycles | 63 / 66 cycles |
+| `Async_Now()` min/avg | 156 / 159 cycles | 63 / 66 cycles |
 | TIM2 1ms ISR min/max | 44 / 154 cycles | 44 / 154 cycles |
-| 任务切换（每 Yield） | 194 cycles（3.0 µs） | 58 cycles（0.9 µs） |
-| 条件等待（Notify 唤醒） | 1816 cycles（28.4 µs） | 740 cycles（11.6 µs） |
-| 延时等待（请求 2 ms） | 129240 cycles（2019.4 µs） | 128498 cycles（2007.8 µs） |
-| 组合等待（1 ms 通知 + 10 ms 超时） | 67700 cycles（1057.8 µs） | 65477 cycles（1023.1 µs） |
+| 任务切换（每 Yield） | 187 cycles（2.9 µs） | 61 cycles（1.0 µs） |
+| 条件等待（Notify 唤醒） | 1861 cycles（29.1 µs） | 763 cycles（11.9 µs） |
+| 延时等待（请求 2 ms） | 129368 cycles（2021.4 µs） | 128512 cycles（2008.0 µs） |
+| 组合等待（1 ms 通知 + 10 ms 超时） | 67914 cycles（1061.2 µs） | 65464 cycles（1022.9 µs） |
 | 时间戳压测 | 100000 次读取，0 回退，33 次重试，0 兜底 | 同左 |
 
 **FreeRTOS 同逻辑**（Kernel `f388a5c`，ARM_CM7/r0p1 + heap_4）：
@@ -189,40 +189,40 @@ Async_TaskCreateStatic(&tcb, task_fn);
 | `vTaskDelay(2ms)` | 127933 cycles（1999 µs） | 127960 cycles（1999.5 µs） |
 | 组合等待（1 ms 通知 + 10 ms 超时） | 63176 cycles（987.2 µs） | 63607 cycles（993.9 µs） |
 
-### 6.3 480 MHz 测试（v0.2.2 数据，HSI PLL 480 MHz）
+### 6.3 480 MHz 测试（v0.2.8 数据，HSI PLL 480 MHz）
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 任务切换 | 346 / 64 | 526 / 90 |
-| 条件等待唤醒 | 3217 / 872 | 5511 / 1984 |
-| 延时等待 2 ms | 962378 / 960526 | 959874 / 959969 |
-| 组合等待 1ms+10ms | 486608 / 481612 | 478751 / 479608 |
+| 任务切换 | 342 / 67 | 526 / 90 |
+| 条件等待唤醒 | 3013 / 835 | 5511 / 1984 |
+| 延时等待 2 ms | 962078 / 960526 | 959874 / 959969 |
+| 组合等待 1ms+10ms | 486172 / 481611 | 478751 / 479608 |
 
-Async 2ms 抖动 min/max：962188/962280（Cache 关）、960529/960572（Cache 开）。
+Async 2ms 抖动 min/max：962118/962244（Cache 关）、960516/960572（Cache 开）。
 480 MHz 各项目耗时（µs）与 64 MHz 接近，说明延迟主要由 1ms tick 语义而非 CPU 频率决定。
 
-### 6.4 2~10 任务同时 Yield（v0.2.2 数据，每切换平均周期）
+### 6.4 2~10 任务同时 Yield（v0.2.8 数据，每切换平均周期）
 
 | n | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
-| 2 | 201 / 61 | 349 / 188 |
-| 3 | 195 / 60 | 350 / 188 |
-| 4 | 192 / 58 | 352 / 189 |
-| 5 | 182 / 57 | 353 / 190 |
-| 6 | 178 / 57 | 352 / 190 |
-| 7 | 175 / 56 | 352 / 190 |
-| 8 | 174 / 56 | 355 / 190 |
-| 9 | 177 / 56 | 354 / 190 |
-| 10 | 172 / 56 | 354 / 190 |
+| 2 | 194 / 60 | 354 / 188 |
+| 3 | 184 / 59 | 350 / 188 |
+| 4 | 183 / 57 | 352 / 189 |
+| 5 | 175 / 56 | 353 / 190 |
+| 6 | 173 / 55 | 352 / 190 |
+| 7 | 169 / 56 | 352 / 190 |
+| 8 | 169 / 55 | 355 / 190 |
+| 9 | 168 / 55 | 354 / 190 |
+| 10 | 168 / 55 | 354 / 190 |
 
 FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYIELD` 不会切到低优先级任务。
 新增 DTCM 共享栈与内嵌函数跳板测试见 `examples/bench/h750_stack/RESULT.md`。
 
 **结论**：
 
-- 切换：Async 233/68 cycles；FreeRTOS 188/91 cycles（Cache 开时 Async 更小，Cache 关时
-  Async 的帧迁移入口开销摊到基准中略高）；
-- 条件等待唤醒：Async 2054/814 vs FreeRTOS 3670/1849（Async 约少 1.8~2.3 倍）；
+- 切换：Async 187/61 cycles；FreeRTOS 350/91 cycles（Cache 开时 Async 更小；Cache 关时
+  Async 的帧迁移入口开销摊到基准中，仍低于 FreeRTOS）；
+- 条件等待唤醒：Async 1861/763 vs FreeRTOS 3670/1849（Async 约少 2.0~2.4 倍）；
 - 延时类等待：Async 用 16.16 时间戳 + 1ms tick 判定；deadline 早于下一 tick 时忙等，2ms 请求实测约 2.02ms
   （最多 +1 tick 量化）；FreeRTOS `vTaskDelay` 按整数 tick 计数，2ms≈2ms、1ms≈1ms。
   这是超时语义差异，不是 CPU 执行开销；
@@ -269,7 +269,7 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.7）；`v0.1`/`main`（v1 原理实验版本）；
+分支：`v0.2`（相对稳定，v0.2.8）；`v0.1`/`main`（v1 原理实验版本）；
 `refactor/v2.3` 与 v0.2 同提交（开发线）；`refactor/v2.2`/`refactor/v2`（历史实验）。
 
 ## 10. 许可

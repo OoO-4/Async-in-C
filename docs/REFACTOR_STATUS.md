@@ -357,3 +357,18 @@ powershell -File tests\compile\matrix.ps1
       depth4 全部与理论一致，mismatch=0；每批 current 回到基线 160 B。
 - [x] TCM/AXI 共享栈最新数据与原因分析写入 `h750_stack/RESULT.md`。
 - [x] 修正旧 footprint 表与 README 64MHz 标准项；新增 `docs/VERIFY_v0.2.7.md`。
+
+
+## 2026-12-14 19:30–21:00（v0.2.8：同时挂起交替、系统 SP 修复、静态 TCM、旧测试重跑）
+
+- [x] 交替模式改为 2N 个任务同时挂起：先建 Fast 嵌套链 F0..F_last，再在其边界下建 N 个 Async；
+      F0 非 FIFO 先运行不退出，然后 A0/F_last/A1/F_last-1 交替退出；2 轮验证恢复。
+- [x] 修复系统任务覆盖 Fast 帧：system 也切到当前 stack_base；非栈顶 Fast 用边界，
+      栈顶 Fast 恢复保存的 SP。修复前 F0 退出触发 CFSR=0x00020000。
+- [x] 交替验收：N=1/2/4/8、size16/64/256、depth4；current 回基线，peak=理论，
+      stack_base 前后一致，两轮栈高水位相同，mismatch=0。
+- [x] `h750_stack -StaticTcm`：.data/.bss（含 64KiB heap）搬 DTCM；Cache 关下
+      Async 入口+出口 316→239，跳板 1643→1340，Yield 225→169；Cache 开基本一致。
+- [x] 重跑旧版本结果：H750 Async 64/480 全套、FreeRTOS 64/480、FreeRTOS RAM 矩阵、
+      Async/Fast 持久 RAM 矩阵；更新 RESULT/README/audit。
+- [x] TCM 最新数据/分析更新；QEMU/host/GCC/Zig 回归。

@@ -12,6 +12,7 @@
 [CmdletBinding()]
 param(
     [string] $GccPath = 'C:\Program Files\ST\STM32CubeIDE_1.15.1\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.12.3.rel1.win32_1.0.100.202403111256\tools\bin\arm-none-eabi-gcc.exe',
+    [switch] $StaticTcm,
     [switch] $Clean
 )
 $ErrorActionPreference = 'Stop'
@@ -87,7 +88,7 @@ $linkFlags = @('-mcpu=cortex-m7', '-mthumb', '-mfloat-abi=soft', '-nostdlib', '-
 $linkFlags += $objects
 $linkFlags += @(
     '-Wl,-e,Reset_Handler',
-    ('-Wl,-T,' + (Join-Path $scriptDir 'link_ram.ld')),
+    ('-Wl,-T,' + (Join-Path $scriptDir $(if ($StaticTcm) { 'link_ram_dtcm.ld' } else { 'link_ram.ld' }))),
     '-Wl,--gc-sections',
     '-Wl,-z,max-page-size=4',
     '-o', $elfPath,

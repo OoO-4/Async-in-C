@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.7 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.8 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -142,8 +142,8 @@ will be overwritten while suspended.
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 
-Async v0.2: `Async_Now` 159/162 cycles cache-off and 63/66 cache-on; Yield 194/58 cycles;
-Notify wake 1816/740; WaitFor(2 ms) 129240/128498; combined wait 67700/65477.
+Async v0.2: `Async_Now` 156/159 cycles cache-off and 63/66 cache-on; Yield 187/61 cycles;
+Notify wake 1861/763; WaitFor(2 ms) 129368/128512; combined wait 67914/65464.
 100000 timestamp reads, 0 rollbacks.
 
 FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
@@ -153,15 +153,15 @@ deadline earlier than the next tick triggers a busy-wait, so a 2 ms request meas
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |
-| 2 | 201 / 61 | 349 / 188 |
-| 3 | 195 / 60 | 350 / 188 |
-| 4 | 192 / 58 | 352 / 189 |
-| 5 | 182 / 57 | 353 / 190 |
-| 6 | 178 / 57 | 352 / 190 |
-| 7 | 175 / 56 | 352 / 190 |
-| 8 | 174 / 56 | 355 / 190 |
-| 9 | 177 / 56 | 354 / 190 |
-| 10 | 172 / 56 | 354 / 190 |
+| 2 | 194 / 60 | 354 / 188 |
+| 3 | 184 / 59 | 350 / 188 |
+| 4 | 183 / 57 | 352 / 189 |
+| 5 | 175 / 56 | 353 / 190 |
+| 6 | 173 / 55 | 352 / 190 |
+| 7 | 169 / 56 | 352 / 190 |
+| 8 | 169 / 55 | 355 / 190 |
+| 9 | 168 / 55 | 354 / 190 |
+| 10 | 168 / 55 | 354 / 190 |
 
 FreeRTOS peer/workers use the same priority as the bench task; otherwise `taskYIELD` does not
 switch to lower-priority tasks. DTCM shared-stack and nested trampoline tests are documented in

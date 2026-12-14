@@ -1,18 +1,18 @@
 # 测试结果审计（2026-12-14）
 
 审计对象：`main` / `v0.2` 的测试文档、`RESULT.md`、`VERIFY_*`、README/TOOLS/PERF。
-最新基线：v0.2.6（`7cd2da4`）；本轮新增测试在 v0.2.7 工作树中。
+最新基线：v0.2.8；本轮新增/重跑测试均在本版本完成。
 
 ## 1. 非最新版本下进行的测试项目
 
 | 测试项目 | 记录位置 | 当时版本 | 最新版本是否完整重跑 |
 | --- | --- | --- | --- |
-| H750 64 MHz N=2..10 Yield、2ms 抖动、32 节点定时器、480 MHz 全套 | `examples/bench/h750/RESULT.md`、README、VERIFY_v0.2.2 | v0.2.2 | 仅重跑 64MHz 单次 Async 标准项；N/抖动/定时器/480 未重跑 |
-| FreeRTOS H750 64/480 MHz、N=2..10 Yield | `examples/bench/freertos_h750/RESULT.md`、README | v0.2.1–v0.2.2 | 未重跑（FreeRTOS 代码未改） |
-| FreeRTOS RAM N/深度/体型矩阵 | `examples/bench/freertos_h750_ram/README.md`、RAM_REPORT | v0.2.4 | 未重跑 |
-| Async/AsyncFast RAM N/深度/体型全矩阵 | `examples/bench/h750_ram`、RAM_REPORT | v0.2.3–v0.2.4 | 只重跑 n4 Async/Fast；全矩阵未重跑 |
+| H750 64/480 MHz 标准项、N=2..10 Yield、2ms 抖动、32 节点定时器 | `examples/bench/h750/RESULT.md`、README | v0.2.2 | **已全部重跑并更新（v0.2.7/8）** |
+| FreeRTOS H750 64/480 MHz、N=2..10 Yield | `examples/bench/freertos_h750/RESULT.md`、README | v0.2.1–v0.2.2 | **已重跑（64/480）** |
+| FreeRTOS RAM N/深度/体型矩阵 | `examples/bench/freertos_h750_ram/README.md`、RAM_REPORT | v0.2.4 | **已全部重跑，数值一致** |
+| Async/AsyncFast RAM N/深度/体型全矩阵 | `examples/bench/h750_ram`、RAM_REPORT | v0.2.3–v0.2.4 | **已全部重跑，数值一致** |
 | 旧队列 vs 新队列定时器操作对比 | `h750/RESULT.md`、RAM/README | 旧队列 v0.2；新队列 v0.2.2 | 未重跑；结果存疑（见 §2） |
-| AXI/DTCM 共享栈与跳板表 | `examples/bench/h750_stack/RESULT.md` | v0.2.1–v0.2.2 | **已重跑并更新为 v0.2.6 数据** |
+| AXI/DTCM 共享栈与跳板 / 静态变量 TCM | `examples/bench/h750_stack/RESULT.md` | v0.2.1–v0.2.2 | **已重跑并新增 -StaticTcm** |
 | 帧缓存、Yield 删除链表、480 PLL 等实验记录 | `docs/PERF.md` | v0.2.0–v0.2.2 | 历史实验，未重跑 |
 | 占用表（.text/.bss） | README / examples/README | v0.2.4 | 已按当前 ELF 重测更新：Async text 6572 B、FreeRTOS 6388 B |
 | 旧版验证记录 | `VERIFY_v0.2.1/2/4/5/6` | 各自版本 | 历史归档，保留 |
@@ -25,10 +25,10 @@
 
 | 操作 | 旧队列 Cache 关/开 | 新队列 Cache 关/开 |
 | --- | --- | --- |
-| 插入 | 52 / 330 | 87 / 54 |
-| 删除 | 22 / 126 | 31 / 19 |
-| 到期 | 125 / 648 | 657 / 52 |
-| NextDeadline | 48 / 282 | 253 / 19 |
+| 插入 | 52 / 330 | 91 / 49 |
+| 删除 | 22 / 126 | 31 / 18 |
+| 到期 | 125 / 648 | 659 / 51 |
+| NextDeadline | 48 / 282 | 254 / 19 |
 
 **结论：该对比表不能作为严格定量结论，至少旧队列 Cache 关的 NextDeadline=48 有明显异常。**
 
@@ -85,22 +85,43 @@ FreeRTOS N=4 的 worker 增量约 4×792 B（私有栈 + TCB），
 - QEMU 时间戳压测的 `reads` 计数随运行速度变化（约 3800–5000 万），
   判定标准是 0 rollback/max_back，不是固定 reads 数。
 
+## 2.5 本轮新发现并修复的问题
+
+### Async + AsyncFast 同时挂起时系统任务覆盖 Fast 帧
+
+新增“2N 任务同时挂起 + 交替退出”测试最初在 F0 退出时触发
+`CFSR=0x00020000`（INVSTATE）。原因是系统任务切换时 `PrepareSwitch` 跳过 system，
+`system.sp` 仍停留在旧栈顶；系统任务处理 tick/唤醒时覆盖了挂起的 Fast 帧。
+
+修复：
+- system 任务也切换到当前 `async_kernel.stack_base`；
+- 非栈顶 Fast 使用当前边界；
+- 栈顶 Fast 恢复上次保存的 SP（外层可能在内层存活时运行过，不能强行抬高）。
+
+修复后 N=1/2/4/8、size16/64/256、depth4 全部通过，heap/stack 恢复校验 mismatch=0。
+
+### 静态变量/heap 搬到 DTCM
+
+`h750_stack -Stack dtcm -StaticTcm`：代码/向量/结果 AXI，`.data/.bss`（含 64KiB heap）
+DTCM；Cache 关时 Async 入口+出口 316→239（−24.4%），跳板 1643→1340（−18.4%），
+Yield 225→169（−24.9%）；Cache 开时与 DTCM-stack/AXI-static 基本一致。
+
 ## 3. 本轮在最新代码上已重跑的项目
 
 | 测试 | 结果 |
 | --- | --- |
-| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.6/v0.2.7） |
+| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.8） |
 | H750 Async 64 MHz 标准项（干净 Flash） | Yield 194/58；2ms 129240/128498；组合 67700/65477 |
 | H750 AXI/DTCM 共享栈与跳板 | 已更新 RESULT（见 `examples/bench/h750_stack/RESULT.md`） |
 | H750 RAM Async/Fast 持久模式 n4 | heap 896/288 B，stack 160 B |
-| **H750 RAM Async/AsyncFast 交替完成** | 新增，全部 mismatch=0（见 §4） |
+| **H750 RAM Async/AsyncFast 同时挂起+交替退出** | 新增，全部 mismatch=0（见 §4） |
 | Flash 简单运行 | PASS；最后保留测试镜像，不操作选项字节 |
 
 ## 4. 新增交替与 TCM 分析
 
-- 交替完成：见 `docs/RAM_REPORT.md` §4.3；
-  Async 批峰值 `B + 40N + (56+TASK_SIZE)`，Fast 批峰值 `B + 40N`，每批后 current 回到 B；
-  N=1/2/4/8、size=16/64/256、depth=4 全部与理论一致、mismatch=0。
+- 同时挂起 + 交替退出：见 `docs/RAM_REPORT.md` §4.3；2N 任务全部同时挂起，
+  `peak = B + N*(136+S) + N*40`，每轮后 current 回到 B、stack_base 恢复、
+  stack 高水位两轮相同；N=1/2/4/8、size=16/64/256、depth=4 全部 mismatch=0。
 - TCM 结果分析：见 `examples/bench/h750_stack/RESULT.md`：
   Cache 关时 DTCM 比 AXI 快 5–21%；Cache 开后两者接近；AXI+D-Cache 跳板需
   91 cycles 维护，DTCM 为 0；AXI 跳板总成本 841 vs DTCM 751 cycles。

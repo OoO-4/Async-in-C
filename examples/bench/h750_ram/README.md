@@ -40,18 +40,22 @@ FreeRTOS 私有栈对比见 [freertos_h750_ram](../freertos_h750_ram/README.md) 
 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。
 
 
-## Async/AsyncFast 交替完成（`-Alternate`）
+## Async/AsyncFast 同时挂起 + 交替退出（`-Alternate`）
 
-每轮 Async 一批、AsyncFast 一批，共 3 轮；worker run-to-completion。
-基线 `B=160 B`（控制 TCB+帧+头）；Async 批峰值 `B + 40N + 56 + TASK_SIZE`，
-Fast 批峰值 `B + 40N`，每批结束 current 回到 `B`。
+2 轮：先建 N 个 AsyncFast 嵌套链并挂起，再在其边界下建 N 个 Async 并挂起；
+全部 2N 个任务同时挂起。先唤醒最外层 F0（运行后重新挂起、不退出），再按
+A0、F_last、A1、F_last-1… 交替退出；Fast 必须 LIFO。
 
-| N（S=64） | Async peak / 理论 | Fast peak / 理论 | current | mismatch |
+理论：基线 `B` 为控制任务 heap 占用（实测 N=1 为 184 B，N≥2 为 192 B）；
+Async 每任务 `40(TCB)+88+S+8(frame)`，Fast 每任务 40 B；
+`peak = B + N*(136+S) + N*40`；结束后 `current=B`；2 轮分配次数 `2+6N`。
+
+| N（S=64） | baseline/结束 | peak / 理论 | stack r1/r2 | mismatch |
 | --- | --- | --- | --- | --- |
-| 1 | 320 / 320 | 200 / 200 | 160 | 0 |
-| 2 | 360 / 360 | 240 / 240 | 160 | 0 |
-| 4 | 440 / 440 | 320 / 320 | 160 | 0 |
-| 8 | 600 / 600 | 480 / 480 | 160 | 0 |
+| 1 | 184 / 184 | 424 / 424 | 320 / 320 | 0 |
+| 2 | 192 / 192 | 672 / 672 | 472 / 472 | 0 |
+| 4 | 192 / 192 | 1152 / 1152 | 776 / 776 | 0 |
+| 8 | 192 / 192 | 2112 / 2112 | 1384 / 1384 | 0 |
 
-TASK_SIZE=16/64/256 时 Async peak=392/440/632（理论一致）；depth=4 时 stack=400，
-heap 不变。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md) §4.3。
+N=4：size16 peak960/stack536，size256 peak1920/stack1736，depth4 peak1152/stack896；
+全部 mismatch=0；`stack_base` 前后一致。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md) §4.3。

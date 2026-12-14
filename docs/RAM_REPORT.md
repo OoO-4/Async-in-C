@@ -1,7 +1,7 @@
 # v0.2 RAM 分配 / 水位线测试报告
 
 日期：2026-12-14
-分支：`v0.2`（v0.2.7）
+分支：`v0.2`（v0.2.8）
 目标板：STM32H750VBTX（ST-LINK/V2），AXI SRAM 512 KiB，HSI 64 MHz，RAM 加载。
 工具：`examples/bench/h750_ram/run.ps1`（heap 统计 + 共享栈 painting）。
 
@@ -183,54 +183,75 @@ FreeRTOS 实测私有栈分配/高水位（words；1 word=4 B）：
   在本测试范围内 AsyncFast 的峰值 RAM 约为 FreeRTOS 的 1/10（N=4 size64：
   448 B vs 5400 B），但 AsyncFast 仍要求进入/退出顺序（内部可交错），不能直接替代任意并发任务模型。
 
-## 4.3 Async / AsyncFast 交替完成（`-Alternate`）
+## 4.3 Async / AsyncFast 同时挂起 + 交替退出（`-Alternate`）
 
-新增交替模式：每轮先创建 N 个 Async worker，运行完并退出后检查 heap；再创建 N 个
-AsyncFast worker，运行完并退出后检查；共 3 轮。worker 都是 run-to-completion，
-不挂起，因此同一时刻只有 **1 个** Async 帧存活。
+`-Alternate` 模式（2 轮）：
+
+1. 先创建 N 个 AsyncFast，逐个进入并挂起，形成嵌套共享栈链 F0..F_last；
+2. 在 fast 栈边界**之下**创建 N 个 Async 任务并全部挂起（Async 帧在 heap，保存的栈区域在 Fast 帧下方）；
+3. **全部 2N 个任务同时挂起**；
+4. 非 FIFO 执行：先唤醒最外层 F0（内层仍挂起），F0 只运行后重新挂起，不能退出；
+5. 交替退出：A0、F_last、A1、F_last-1、...；AsyncFast 必须后进先出；
+6. 每轮结束检查 heap current、peak、stack 水位、stack_base，再做第 2 轮验证无累积。
 
 ### 理论
 
-- 基线 `B` = 控制任务 TCB + 控制任务帧 + allocator 头：
-  - 控制 TCB 32 + 8 头；
-  - 控制 Async 帧 payload 112 + 8 头；
-  - `B = 160 B`（本测试实测）。
-- Async 批：
-  - N 个 TCB：每任务 `32 + 8 = 40 B`；
-  - 同一时刻 1 个 worker 帧：payload `48 + TASK_SIZE`（size64 时 112），加 8 B 头；
-  - `peak_async = B + 40N + (56 + TASK_SIZE)`；
-- AsyncFast 批：
-  - 只有 N 个 TCB，没有迁移帧；
-  - `peak_fast = B + 40N`；
-- 每批全部退出后 `current` 必须回到 `B`，否则说明 TCB/帧泄漏；
-- 3 轮总分配次数（N=4）：`2 + 3 × (2N + N) = 38`。
+记基线 `B` 为控制任务的 heap 占用（随 TASK_COUNT 的编译结果略有差异，实测 N=1 为 184 B，
+N≥2 为 192 B）。
 
-### 实测（TASK_DEPTH=1，TASK_SIZE=64，3 轮）
+- Async 批（N 个全部挂起）：
+  - N 个 TCB：`N×40 B`；
+  - N 个帧：payload `88 + TASK_SIZE`（Wait/guard 局部变量），另加 8 B 头；
+  - 合计：`N×(40 + 88 + S + 8) = N×(136+S)`；
+- AsyncFast 批：只有 N 个 TCB，无 heap 帧，`N×40 B`；
+- 全部同时存活时：
+  `peak = B + N×(136+S) + N×40`；
+- 全部退出后：`current = B`；
+- 2 轮总分配次数：`2 + 2×3N = 2 + 6N`；
+- 栈：Fast 帧嵌套在共享栈上，Async 创建于 Fast 边界之下；退出后
+  `async_kernel.stack_base` 必须回到进入前的值，第 2 轮栈高水位应与第 1 轮相同（不累积）。
 
-| N | heap current | Async peak | Async 理论 | Fast peak | Fast 理论 | 分配次数 | maxalloc | stack | mismatch |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 160 | 320 | 320 | 200 | 200 | 11 | 112 | 160 | 0 |
-| 2 | 160 | 360 | 360 | 240 | 240 | 20 | 112 | 160 | 0 |
-| 4 | 160 | 440 | 440 | 320 | 320 | 38 | 112 | 160 | 0 |
-| 8 | 160 | 600 | 600 | 480 | 480 | 74 | 112 | 160 | 0 |
+### 实测
 
-其他参数（N=4，depth/size 扫描）：
+| N（S=64，depth=1） | baseline | 结束后 current | peak / 理论 | stack r1/r2 | stack_base 前/后 | mismatch |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 184 | 184 | 424 / 424 | 320 / 320 | 0x2407FFD0 / 同 | 0 |
+| 2 | 192 | 192 | 672 / 672 | 472 / 472 | 0x2407FFD0 / 同 | 0 |
+| 4 | 192 | 192 | 1152 / 1152 | 776 / 776 | 0x2407FFD0 / 同 | 0 |
+| 8 | 192 | 192 | 2112 / 2112 | 1384 / 1384 | 0x2407FFD0 / 同 | 0 |
 
-| 配置 | Async peak | Async 理论 | Fast peak | Fast 理论 | stack | maxalloc | mismatch |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK_SIZE=16 | 392 | 392 | 320 | 320 | 128 | 112 | 0 |
-| TASK_SIZE=64 | 440 | 440 | 320 | 320 | 160 | 112 | 0 |
-| TASK_SIZE=256 | 632 | 632 | 320 | 320 | 352 | 304 | 0 |
-| TASK_DEPTH=4 | 440 | 440 | 320 | 320 | 400 | 112 | 0 |
+其他参数（N=4）：
 
-结论：
+| 配置 | peak / 理论 | stack r1/r2 | mismatch |
+| --- | --- | --- | --- |
+| TASK_SIZE=16 | 960 / 960 | 536 / 536 | 0 |
+| TASK_SIZE=64 | 1152 / 1152 | 776 / 776 | 0 |
+| TASK_SIZE=256 | 1920 / 1920 | 1736 / 1736 | 0 |
+| TASK_DEPTH=4 | 1152 / 1152 | 896 / 896 | 0 |
 
-- 所有配置 `current == B`，没有 TCB/帧泄漏；
-- Async peak / Fast peak 与理论完全一致（mismatch=0）；
-- Async 交替批只有 1 个活动帧，所以峰值是 `B + 40N + 帧`，不是全部 N 个帧同时存活；
-  这与“N 个 Async 任务同时挂起”的持久模式（`B + N×(40+帧)`）不同；
-- Fast 批只增加 TCB，不增加栈帧；stack 水位只由 depth/size 决定；
-- 3 轮分配次数线性可预测，未出现 allocator 碎片导致的 current 漂移。
+结果：
+
+- 全部 2N 个任务同时挂起；Async 帧全部在 heap；
+- 非 FIFO 执行：F0 在内层挂起期间运行并在日志中计数（每轮至少 1 次），且不能退出；
+- 交替退出后 `current == baseline`，没有 TCB/帧泄漏；
+- `stack_base` 前后一致，stack 高水位第 2 轮与第 1 轮完全一致，说明栈空间已恢复并可复用；
+- peak 与理论完全一致（mismatch=0）。
+
+### 发现并修复：系统任务也必须在当前栈边界运行
+
+该测试最初在 F0 退出时触发 `CFSR=0x00020000`（INVSTATE）。定位到：
+Fast 帧挂起在共享栈上，而系统任务切换时 `PrepareSwitch` 跳过了 system，
+`async_kernel.system.sp` 仍停留在旧栈顶（基线），系统任务处理 tick/唤醒时
+会覆盖挂起的 Fast 帧。
+
+修复（`src/async_scheduler.c`）：
+
+- 切换到 system 任务时也把 `system.sp` 设为当前 `async_kernel.stack_base`；
+- 非栈顶 Fast 任务仍强制使用当前边界；
+- 栈顶 Fast 任务恢复其上次保存的 SP（外层 fast 可能曾在内层存活期间运行过，
+  其保存的 SP 低于作用域边界，不能强行抬高）。
+
+修复后 2N 同时挂起/交替退出、8 任务链、size/depth 变化全部通过。
 
 ## 4.4 Async 栈帧释放与乱序退出
 
