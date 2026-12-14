@@ -144,44 +144,74 @@ worker 的本地数组/depth 递归只占用共享栈。
 - Async 因每个挂起任务持有独立帧，heap 随 N/depth/size 增加；两者栈水位在相同负载下
   基本一致（执行中调用链相同）。
 
-## 4.2 与 FreeRTOS 的 RAM 对比
+## 4.2 与 FreeRTOS 的 RAM 对比（heap 实际用量与 stack 水位分离）
 
 FreeRTOS 版本：`examples/bench/freertos_h750_ram`，heap_4，任务私有栈，
 `TASK_STACK_WORDS = (TASK_SIZE + TASK_DEPTH*128 + 512)/4`，64 KiB heap。
 
-| 配置 | Async heap peak + stack | AsyncFast heap peak + stack | FreeRTOS heap used |
+### 4.2.1 heap 实际用量（字节）
+
+| 配置 | Async heap peak | AsyncFast heap peak | FreeRTOS heap actual used* |
 | --- | --- | --- | --- |
-| N=1, size64, depth1 | 320 + 160 = 480 | 168 + 160 = 328 | 3024 |
-| N=2 | 512 + 160 = 672 | 208 + 160 = 368 | 3816 |
-| N=4 | 896 + 160 = 1056 | 288 + 160 = 448 | 5400 |
-| N=8 | 1672 + 160 = 1832 | 456 + 160 = 616 | 8568 |
-| N=4 depth4 | 896 + 288 = 1184 | 288 + 400 = 688 | 6936 |
-| N=4 depth8 | 896 + 608 = 1504 | 288 + 720 = 1008 | 8984 |
-| N=4 size256 | 1664 + 352 = 2016 | 288 + 352 = 640 | 6168 |
-| N=4 size1024 | 4736 + 1120 = 5856 | 288 + 1120 = 1408 | 9240 |
+| N=1, size64, depth1 | 320 | 168 | 3024 |
+| N=2 | 512 | 208 | 3816 |
+| N=4 | 896 | 288 | 5400 |
+| N=8 | 1672 | 456 | 8568 |
+| N=4 depth4 | 896 | 288 | 6936 |
+| N=4 depth8 | 896 | 288 | 8984 |
+| N=4 size256 | 1664 | 288 | 6168 |
+| N=4 size1024 | 4736 | 288 | 9240 |
 
-FreeRTOS 实测私有栈分配/高水位（words；1 word=4 B）：
+\* FreeRTOS `heap actual used = 64 KiB - xPortGetFreeHeapSize()`，**包含** worker 私有栈、
+TCB、idle 任务和控制任务；worker 私有栈的内存已经在这里，不应再重复加到 heap。
+Async/AsyncFast 的 heap 只含 TCB/迁移帧；任务共享栈在 heap 之外。
 
-| 配置 | stack alloc | stack high-water | 实际使用约 |
+### 4.2.2 stack 水位（字节 / words）
+
+| 配置 | Async 共享栈 water | AsyncFast 共享栈 water | FreeRTOS 主栈 MSP used | FreeRTOS worker 私有栈 high-water* |
+| --- | --- | --- | --- | --- |
+| N=1..8, size64, depth1 | 160 | 160 | 88 | 134 words ≈ 536 B 剩余 |
+| N=4 depth4 | 288 | 400 | 88 | 170 words |
+| N=4 depth8 | 608 | 720 | 88 | 218 words |
+| N=4 size256 | 352 | 352 | 88 | 134 words |
+| N=4 size1024 | 1120 | 1120 | 88 | 134 words |
+
+\* `worker 私有栈 high-water` 是 `uxTaskGetStackHighWaterMark` 返回的**剩余** words，
+不是已用；其内存已计入 §4.2.1 的 FreeRTOS heap，不重复计入 stack 汇总。
+FreeRTOS 主栈 MSP 通过 painting（从当前 `_estack` 向下 16 KiB）测量，worker 任务在 PSP；
+88 B 是稳态异常/ISR 主栈水位，不含 worker 私有栈。
+
+### 4.2.3 合计（heap + stack，避免重复计算）
+
+- Async：`heap peak + 共享栈 water`；
+- AsyncFast：`heap peak + 共享栈 water`；
+- FreeRTOS：`heap actual used + 主栈 MSP used`（worker 私有栈已包含在 heap 内）。
+
+| 配置 | Async 合计 | AsyncFast 合计 | FreeRTOS 合计 |
 | --- | --- | --- | --- |
-| N=1..8, size64, depth1 | 176 | 134 | 168 B |
-| N=4, depth4 | 272 | 170 | 408 B |
-| N=4, depth8 | 400 | 218 | 728 B |
-| N=4, size256 | 224 | 134 | 360 B |
-| N=4, size1024 | 416 | 134 | 1128 B |
+| N=1, size64, depth1 | 480 | 328 | 3112 |
+| N=2 | 672 | 368 | 3904 |
+| N=4 | 1056 | 448 | 5488 |
+| N=8 | 1832 | 616 | 8656 |
+| N=4 depth4 | 1184 | 688 | 7024 |
+| N=4 depth8 | 1504 | 1008 | 9072 |
+| N=4 size256 | 2016 | 640 | 6256 |
+| N=4 size1024 | 5856 | 1408 | 9328 |
 
-说明：
-- FreeRTOS 每个任务都有私有栈，N 任务/栈尺寸直接线性增加 heap；即使任务没用到全部栈，
-  物理 RAM 仍需预留；
-- Async 每个挂起任务持有精确大小的堆帧，AsyncFast 顺序任务只保留 TCB + 共享栈；
-- 表中 Async 的 stack 是 painting 水位，不是预留量；AsyncFast 共享栈上限由最大单任务
-  调用深度决定，不随 N 增长；
-- FreeRTOS 每个 worker 的栈由 heap_4 分配；N=4 默认配置 heap 已用 5400 B，
-  其中每任务约 792 B（704 B 栈 + 约 88 B TCB/开销），N=8 时 8568 B；
-- 表中 FreeRTOS stack alloc/high-water 为 `uxTaskGetStackHighWaterMark` 实测；
-- 结论：任务数增加时，AsyncFast 只增加 TCB，FreeRTOS 每个任务都要增加完整私有栈；
-  在本测试范围内 AsyncFast 的峰值 RAM 约为 FreeRTOS 的 1/10（N=4 size64：
-  448 B vs 5400 B），但 AsyncFast 仍要求进入/退出顺序（内部可交错），不能直接替代任意并发任务模型。
+### 4.2.4 口径说明与结论
+
+- Async 的共享栈是任务运行栈（也是主栈），其 water 同时包含任务执行与 ISR；
+  FreeRTOS 的 worker 在 PSP 私有栈（内存来自 heap），主栈 MSP 只承载异常/ISR 88 B；
+  因此 **160 vs 88 不是同一类 stack 对比**；FreeRTOS 的 worker 栈成本体现在 heap 中
+  （N=4 默认 heap 中 worker 约 4×792 B：704 B 栈 + 约 88 B TCB/开销）。
+- Async 每个挂起任务持有精确大小的堆帧；AsyncFast 只保留 TCB + 共享栈水位；
+  FreeRTOS 每个任务必须预留完整私有栈：N 增加时 heap 线性增加（N=4 5400 B，
+  N=8 8568 B）。
+- 合计口径下（N=4 size64）：Async 1056 B，AsyncFast 448 B，FreeRTOS 5488 B；
+  AsyncFast 约为 FreeRTOS 的 1/12，Async 约为 1/5；但 AsyncFast 仍要求进入/退出顺序，
+  内部可交错，不能直接替代任意并发任务模型。
+- 主栈 MSP 88 B 在所有配置下不变，因为 ISR/启动路径深度不随 worker 栈/任务数变化；
+  worker 私有栈水位随 depth/size 变化，但已计入 heap。
 
 ## 4.3 Async / AsyncFast 同时挂起 + 交替退出（`-Alternate`）
 

@@ -152,8 +152,7 @@ The non-heap difference is mainly the 3 `AsyncWaitable` objects (336 B) required
 waits; Async kernel statics (~280 B) and FreeRTOS kernel statics (~280–296 B) are comparable.
 The earlier 25144/23240 B comparison used full benchmark ELFs with different test code
 (timer/N/jitter arrays on the Async side), not a kernel footprint comparison. Dynamic task RAM:
-for N=4/size64, Async heap 896 B + stack 160 B vs FreeRTOS heap used 5400 B. See
-`examples/bench/footprint/README.md`.
+for N=4/size64, Async heap 896 B + shared stack 160 B; FreeRTOS heap actual 5400 B (worker private stacks included) + main stack MSP 88 B. Totals: Async 1056, AsyncFast 448, FreeRTOS 5488 B. See `examples/bench/footprint/README.md` and `docs/RAM_REPORT.md` §4.2.
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 

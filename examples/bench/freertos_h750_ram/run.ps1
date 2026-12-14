@@ -58,7 +58,7 @@ commands
 silent
 printf "MAGIC=%08x\n", *(unsigned int*)0x24040000
 x/16xw 0x24040000
-printf "RES magic=%08x cfsr=%08x tcb=%u n=%u depth=%u size=%u started=%u total=%u free=%u minfree=%u stackalloc=%u stackhigh=%u ldr=%08x\n", *(unsigned int*)0x24040000,*(unsigned int*)0x24040004,*(unsigned int*)0x24040008,*(unsigned int*)0x2404000c,*(unsigned int*)0x24040010,*(unsigned int*)0x24040014,*(unsigned int*)0x24040018,*(unsigned int*)0x2404001c,*(unsigned int*)0x24040020,*(unsigned int*)0x24040024,*(unsigned int*)0x24040028,*(unsigned int*)0x2404002c, *(unsigned int*)0x24040030
+printf "RES magic=%08x cfsr=%08x tcb=%u n=%u depth=%u size=%u started=%u total=%u free=%u minfree=%u stackalloc=%u stackhigh=%u ldr=%08x msp=%u msp_paint=%u msp_top=%08x msp_low=%08x\n", *(unsigned int*)0x24040000,*(unsigned int*)0x24040004,*(unsigned int*)0x24040008,*(unsigned int*)0x2404000c,*(unsigned int*)0x24040010,*(unsigned int*)0x24040014,*(unsigned int*)0x24040018,*(unsigned int*)0x2404001c,*(unsigned int*)0x24040020,*(unsigned int*)0x24040024,*(unsigned int*)0x24040028,*(unsigned int*)0x2404002c, *(unsigned int*)0x24040030, *(unsigned int*)0x24040034, *(unsigned int*)0x24040038, *(unsigned int*)0x2404003c, *(unsigned int*)0x24040040
 set `$sp = `$orig_sp
 set `$pc = `$orig_pc
 detach
@@ -97,7 +97,7 @@ try {
 }
 $fault = [regex]::Match($text, 'FAULT CFSR=([0-9a-fA-F]+)')
 if ($fault.Success) { Write-Host $text; Stop-Run ('target fault CFSR=0x' + $fault.Groups[1].Value) }
-$m = [regex]::Match($text, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) tcb=(\d+) n=(\d+) depth=(\d+) size=(\d+) started=(\d+) total=(\d+) free=(\d+) minfree=(\d+) stackalloc=(\d+) stackhigh=(\d+)')
+$m = [regex]::Match($text, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) tcb=(\d+) n=(\d+) depth=(\d+) size=(\d+) started=(\d+) total=(\d+) free=(\d+) minfree=(\d+) stackalloc=(\d+) stackhigh=(\d+) ldr=([0-9a-fA-F]+) msp=(\d+) msp_paint=(\d+) msp_top=([0-9a-fA-F]+) msp_low=([0-9a-fA-F]+)')
 if (-not $m.Success) { Write-Host $text; Stop-Run 'could not parse RES' 2 }
 function V([int]$i) { [Convert]::ToUInt32($m.Groups[$i].Value) }
 $magic=[Convert]::ToUInt32($m.Groups[1].Value,16)
@@ -108,7 +108,8 @@ $lines = @(
     ('  started                : ' + (V 7)),
     ('  heap total/free/minfree: ' + (V 8) + ' / ' + (V 9) + ' / ' + (V 10) + ' bytes'),
     ('  heap used              : ' + ((V 8) - (V 9)) + ' bytes'),
-    ('  worker stack alloc/high: ' + (V 11) + ' / ' + (V 12) + ' words'),
+    ('  worker stack alloc/high: ' + (V 11) + ' / ' + (V 12) + ' words  (heap-allocated)'),
+    ('  main stack (MSP) used  : ' + (V 14) + ' bytes (painted ' + (V 15) + ', top=0x' + ([Convert]::ToUInt32($m.Groups[16].Value,16)).ToString('X8') + ')'),
     ('  CFSR                   : 0x' + $m.Groups[2].Value)
 )
 Write-Host ''

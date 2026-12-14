@@ -34,6 +34,10 @@ typedef struct {
     volatile uint32_t stack_alloc_words;
     volatile uint32_t stack_high_words;
     volatile uint32_t ldr_at_start;
+    volatile uint32_t msp_used;
+    volatile uint32_t msp_paint;
+    volatile uint32_t msp_top;
+    volatile uint32_t msp_low;
 } Result;
 
 volatile Result g_result __attribute__((section(".result"), used, aligned(4)));
@@ -47,6 +51,36 @@ uint8_t ucHeap[configTOTAL_HEAP_SIZE] __attribute__((aligned(8)));
 static volatile uint32_t g_started;
 static TaskHandle_t g_handles[TASK_COUNT];
 static volatile uint8_t g_sink;
+
+#define MSP_PAINT_BYTES (16u * 1024u)
+#define MSP_PATTERN 0xA5A5A5A5u
+extern uint32_t _estack;
+static uint32_t g_msp_low;
+static uint32_t g_msp_top;
+
+/* 在任务上下文绘制 MSP（主栈）区域；此时 ISR/系统栈从 _estack 向下使用。 */
+static void paint_msp(void)
+{
+    uint32_t top = (uint32_t)&_estack;
+    uint32_t low = top - MSP_PAINT_BYTES;
+    __asm__ volatile("cpsid i" ::: "memory");
+    for (uint32_t a = low; a < top; a += 4u) {
+        *(volatile uint32_t *)a = MSP_PATTERN;
+    }
+    __asm__ volatile("cpsie i" ::: "memory");
+    g_msp_low = low;
+    g_msp_top = top;
+}
+
+static uint32_t msp_used(void)
+{
+    for (uint32_t a = g_msp_low; a < g_msp_top; a += 4u) {
+        if (*(volatile uint32_t *)a != MSP_PATTERN) {
+            return g_msp_top - a;
+        }
+    }
+    return 0u;
+}
 
 extern void xPortSysTickHandler(void);
 void SysTick_Handler(void) { xPortSysTickHandler(); }
@@ -97,6 +131,7 @@ static void worker(void *arg)
 static void control_task(void *arg)
 {
     (void)arg;
+    paint_msp();
     const uint32_t stack_words = (TASK_SIZE + TASK_DEPTH * 128u + 512u) / 4u;
     for (uint32_t i = 0; i < TASK_COUNT; ++i) {
         (void)xTaskCreate(worker, "w", stack_words, (void *)(uintptr_t)i, 1, &g_handles[i]);
@@ -123,6 +158,10 @@ static void control_task(void *arg)
         }
     }
     g_result.stack_high_words = high;
+    g_result.msp_used = msp_used();
+    g_result.msp_paint = MSP_PAINT_BYTES;
+    g_result.msp_top = g_msp_top;
+    g_result.msp_low = g_msp_low;
     g_result.magic = MAGIC_DONE;
     bench_done();
 }

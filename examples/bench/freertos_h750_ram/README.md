@@ -8,17 +8,20 @@
 
 ## 实测
 
-| 配置 | heap used | stack alloc words | high-water words |
+| 配置 | heap actual used | worker stack alloc/high (words, heap-allocated) | main stack MSP used |
 | --- | --- | --- | --- |
-| N=1, size64, depth1 | 3024 | 176 | 134 |
-| N=2 | 3816 | 176 | 134 |
-| N=4 | 5400 | 176 | 134 |
-| N=8 | 8568 | 176 | 134 |
-| N=4, depth4 | 6936 | 272 | 170 |
-| N=4, depth8 | 8984 | 400 | 218 |
-| N=4, size256 | 6168 | 224 | 134 |
-| N=4, size1024 | 9240 | 416 | 134 |
+| N=1, size64, depth1 | 3024 | 176 / 134 | 88 B |
+| N=2 | 3816 | 176 / 134 | 88 B |
+| N=4 | 5400 | 176 / 134 | 88 B |
+| N=8 | 8568 | 176 / 134 | 88 B |
+| N=4, depth4 | 6936 | 272 / 170 | 88 B |
+| N=4, depth8 | 8984 | 400 / 218 | 88 B |
+| N=4, size256 | 6168 | 224 / 134 | 88 B |
+| N=4, size1024 | 9240 | 416 / 134 | 88 B |
 
-对比结论见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)：
-FreeRTOS 每个任务都保留完整私有栈；AsyncFast 只保留 TCB 并共享栈，
-但 AsyncFast 要求严格 LIFO。
+**口径说明**：`heap actual used` 是 heap_4 实际占用，已包含 worker 私有栈、TCB、idle/控制任务；
+`worker stack alloc/high` 是 `uxTaskGetStackHighWaterMark` 的私有栈明细（其内存已在 heap 中，
+不要重复加到 heap）。`main stack MSP used` 是用 painting 测得的 **主栈（MSP，异常/ISR）** 水位，
+32 节点/8 深度/1024 体型下均为 88 B，不含 worker 私有栈。
+Async/AsyncFast 的任务运行在共享主栈上，因此其 stack 水位包含任务+ISR；FreeRTOS worker 在 PSP
+私有栈，heap 已包含该部分。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。

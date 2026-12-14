@@ -394,3 +394,14 @@ powershell -File tests\compile\matrix.ps1
 - [x] 非 heap bss：Async 644 B（内核静态约 280 + 3 Waitable 336），FreeRTOS 296 B；
       两边均运行完成 done=2、CFSR=0。
 - [x] README/EN/EXAMPLES/TEST_AUDIT/VERIFY 更新为同负载结果；旧 25144/23240 仅作完整基准备注。
+
+
+## 2026-12-14 21:00–21:15（heap 实际用量 / stack 水位分离）
+
+- [x] FreeRTOS RAM 测试新增主栈 MSP painting（16 KiB）：稳态 MSP 水位 88 B（ISR/异常）。
+- [x] FreeRTOS `heap actual used` 明确包含 worker 私有栈/TCB/idle/控制；worker 私有栈
+      high-water 作为 heap 内明细单列，不重复加入 stack。
+- [x] RAM_REPORT §4.2 拆为 heap、stack、合计三表：N=4[size64] Async 1056 B、
+      AsyncFast 448 B、FreeRTOS 5488 B（heap 5400 + MSP 88）。
+- [x] Async 共享栈是任务运行栈+ISR（160 B）；FreeRTOS 主栈 MSP 仅 88 B，worker 栈在 heap，
+      明确两类 stack 不可直接等同。

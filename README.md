@@ -172,8 +172,9 @@ Async_TaskCreateStatic(&tcb, task_fn);
 非 heap 差异主要是 Async 超时等待所需的 3 个 `AsyncWaitable`（336 B）；Async 内核静态约
 280 B，FreeRTOS 内核静态约 280–296 B，基本相当。此前 25144/23240 B 是“含定时器/N/抖动
 测试代码的完整基准 ELF”，两边功能集合不同，不作为内核占用比较。动态任务 RAM 见
-`docs/RAM_REPORT.md`：N=4/size64 时 Async heap 896 B + stack 160 B，FreeRTOS heap used
-5400 B。详见 `examples/bench/footprint/README.md`。
+`docs/RAM_REPORT.md`：N=4/size64 时 Async heap 896 B + 共享栈 160 B；FreeRTOS heap
+actual 5400 B（已含 worker 私有栈）+ 主栈 MSP 88 B。合计 Async 1056 / AsyncFast 448 /
+FreeRTOS 5488 B。详见 `examples/bench/footprint/README.md` 与 `docs/RAM_REPORT.md` §4.2。
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 

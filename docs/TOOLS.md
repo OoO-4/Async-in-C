@@ -587,5 +587,7 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
 - 同负载占用 `examples/bench/footprint`：Async text 3572 B vs FreeRTOS 3740 B；
   静态合计 20600 vs 20428 B（+0.84%）；旧完整基准表不是同负载比较。
+- RAM 对比已拆分 heap/stack：FreeRTOS heap actual 5400 B（含 worker 私有栈/TCB/控制）
+  + 主栈 MSP 88 B；Async 896 B + 共享栈 160 B；详见 `docs/RAM_REPORT.md` §4.2。
 - 当前测试回归：host 219、GCC 35/35、Zig 30/30、QEMU lib/time、H750 Async/FreeRTOS 64/480、
   RAM 矩阵、TCM/ITCM、旧/新定时器均 PASS。

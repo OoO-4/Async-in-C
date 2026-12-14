@@ -61,11 +61,15 @@
 
 ### 2.3 FreeRTOS heap used 与 Async worker 直接对比的口径
 
-FreeRTOS RAM 的 `heap used` 含 idle/control 任务和 boot 任务：
-N=1 为 3024 B，N=4 为 5400 B，N=8 为 8568 B。
-所以不能用“5400 vs Async 896”直接得出纯 worker 倍数；正确口径是：
-FreeRTOS N=4 的 worker 增量约 4×792 B（私有栈 + TCB），
-而 Async/AsyncFast 的 worker 增量分别为 768/160 B。报告已按此说明。
+FreeRTOS RAM 的 `heap actual used` 含 worker 私有栈、TCB、idle/control/boot：
+N=1 为 3024 B，N=4 为 5400 B，N=8 为 8568 B；worker 私有栈已在这部分内，
+不能额外再加。另以 painting 测得 FreeRTOS **主栈 MSP** 稳态水位为 88 B（ISR/异常），
+worker 私有栈 high-water（`uxTaskGetStackHighWaterMark` 的剩余 words）作为 heap 内明细单列。
+因此对比时使用：
+- heap：Async 896 / AsyncFast 288 / FreeRTOS 5400（N=4 size64）；
+- stack：Async 共享栈 160 / AsyncFast 160 / FreeRTOS 主栈 88（worker 栈在 heap 内）；
+- 合计：Async 1056 / AsyncFast 448 / FreeRTOS 5488（N=4 size64）。
+详见 `docs/RAM_REPORT.md` §4.2。
 
 ### 2.4 其他口径/版本问题
 

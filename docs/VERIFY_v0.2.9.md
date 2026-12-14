@@ -51,6 +51,14 @@ ITCM 代码占用约 5.2 KiB；ITCM+DTCM+静态 TCM 时 Cache 开/关数值相�
 差异主要是 3 个 AsyncWaitable（336 B）；内核静态约 280 B vs 280–296 B。旧完整基准表
 （25144/23240 B）不是同负载比较。实测两边均完成：done=2、CFSR=0。
 
+## FreeRTOS heap/stack 分离复核
+
+- FreeRTOS `heap actual used`（heap_4，含 worker 私有栈/TCB/idle/控制）：N=4 5400 B；
+- 主栈 MSP 用 16 KiB painting 测得 88 B（ISR/异常），所有 N/depth/size 配置相同；
+- worker 私有栈 high-water 单列为 heap 内明细（N=4：alloc 176 words / high 134 words）；
+- Async 共享栈 160 B（N=4），FreeRTOS 主栈 88 B；worker 栈已在 FreeRTOS heap 内，不重复加；
+- 合计（N=4）：Async 1056 B、AsyncFast 448 B、FreeRTOS 5488 B。
+
 ## 回归
 
 | 测试 | 结果 |
