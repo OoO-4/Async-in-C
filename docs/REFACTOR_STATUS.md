@@ -345,3 +345,15 @@ powershell -File tests\compile\matrix.ps1
       inner 退出后 outer 才返回；提前退出仍 panic。
 - [x] H750 AXI/DTCM 共享栈、RAM AsyncFast、Async DWT、Flash 回归 PASS。
 - [x] README/TOOLS/RAM_REPORT 更新，新增 docs/VERIFY_v0.2.6.md。
+
+
+## 2026-12-14 19:00–20:00（v0.2.7：结果审计、交替 RAM、TCM 分析）
+
+- [x] 新增 `docs/TEST_AUDIT.md`：列出非最新版本数据、可疑结果及原因。
+- [x] 旧队列 Cache 开关异常分析：NextDeadline O(n) 下 Cache 关 48 cycles 低于理论下限；
+      旧 worktree/Cache pass 条件不等价，对比表仅作趋势，不作精确定量。
+- [x] Flash 镜像残留导致 RAM benchmark 读数的环境问题记录。
+- [x] `h750_ram -Alternate`：Async/AsyncFast 交替完成 3 轮；N=1/2/4/8、size16/64/256、
+      depth4 全部与理论一致，mismatch=0；每批 current 回到基线 160 B。
+- [x] TCM/AXI 共享栈最新数据与原因分析写入 `h750_stack/RESULT.md`。
+- [x] 修正旧 footprint 表与 README 64MHz 标准项；新增 `docs/VERIFY_v0.2.7.md`。

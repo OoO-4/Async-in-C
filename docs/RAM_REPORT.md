@@ -1,7 +1,7 @@
 # v0.2 RAM 分配 / 水位线测试报告
 
 日期：2026-12-14
-分支：`v0.2`（v0.2.6）
+分支：`v0.2`（v0.2.7）
 目标板：STM32H750VBTX（ST-LINK/V2），AXI SRAM 512 KiB，HSI 64 MHz，RAM 加载。
 工具：`examples/bench/h750_ram/run.ps1`（heap 统计 + 共享栈 painting）。
 
@@ -183,7 +183,56 @@ FreeRTOS 实测私有栈分配/高水位（words；1 word=4 B）：
   在本测试范围内 AsyncFast 的峰值 RAM 约为 FreeRTOS 的 1/10（N=4 size64：
   448 B vs 5400 B），但 AsyncFast 仍要求进入/退出顺序（内部可交错），不能直接替代任意并发任务模型。
 
-## 4.3 Async 栈帧释放与乱序退出
+## 4.3 Async / AsyncFast 交替完成（`-Alternate`）
+
+新增交替模式：每轮先创建 N 个 Async worker，运行完并退出后检查 heap；再创建 N 个
+AsyncFast worker，运行完并退出后检查；共 3 轮。worker 都是 run-to-completion，
+不挂起，因此同一时刻只有 **1 个** Async 帧存活。
+
+### 理论
+
+- 基线 `B` = 控制任务 TCB + 控制任务帧 + allocator 头：
+  - 控制 TCB 32 + 8 头；
+  - 控制 Async 帧 payload 112 + 8 头；
+  - `B = 160 B`（本测试实测）。
+- Async 批：
+  - N 个 TCB：每任务 `32 + 8 = 40 B`；
+  - 同一时刻 1 个 worker 帧：payload `48 + TASK_SIZE`（size64 时 112），加 8 B 头；
+  - `peak_async = B + 40N + (56 + TASK_SIZE)`；
+- AsyncFast 批：
+  - 只有 N 个 TCB，没有迁移帧；
+  - `peak_fast = B + 40N`；
+- 每批全部退出后 `current` 必须回到 `B`，否则说明 TCB/帧泄漏；
+- 3 轮总分配次数（N=4）：`2 + 3 × (2N + N) = 38`。
+
+### 实测（TASK_DEPTH=1，TASK_SIZE=64，3 轮）
+
+| N | heap current | Async peak | Async 理论 | Fast peak | Fast 理论 | 分配次数 | maxalloc | stack | mismatch |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 160 | 320 | 320 | 200 | 200 | 11 | 112 | 160 | 0 |
+| 2 | 160 | 360 | 360 | 240 | 240 | 20 | 112 | 160 | 0 |
+| 4 | 160 | 440 | 440 | 320 | 320 | 38 | 112 | 160 | 0 |
+| 8 | 160 | 600 | 600 | 480 | 480 | 74 | 112 | 160 | 0 |
+
+其他参数（N=4，depth/size 扫描）：
+
+| 配置 | Async peak | Async 理论 | Fast peak | Fast 理论 | stack | maxalloc | mismatch |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK_SIZE=16 | 392 | 392 | 320 | 320 | 128 | 112 | 0 |
+| TASK_SIZE=64 | 440 | 440 | 320 | 320 | 160 | 112 | 0 |
+| TASK_SIZE=256 | 632 | 632 | 320 | 320 | 352 | 304 | 0 |
+| TASK_DEPTH=4 | 440 | 440 | 320 | 320 | 400 | 112 | 0 |
+
+结论：
+
+- 所有配置 `current == B`，没有 TCB/帧泄漏；
+- Async peak / Fast peak 与理论完全一致（mismatch=0）；
+- Async 交替批只有 1 个活动帧，所以峰值是 `B + 40N + 帧`，不是全部 N 个帧同时存活；
+  这与“N 个 Async 任务同时挂起”的持久模式（`B + N×(40+帧)`）不同；
+- Fast 批只增加 TCB，不增加栈帧；stack 水位只由 depth/size 决定；
+- 3 轮分配次数线性可预测，未出现 allocator 碎片导致的 current 漂移。
+
+## 4.4 Async 栈帧释放与乱序退出
 
 Async 入口的 `naked` 代码在完成 heap 分配和拷贝后立即执行：
 

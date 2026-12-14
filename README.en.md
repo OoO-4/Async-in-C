@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.6 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
+**Status: relatively stable release v0.2.7 (branch `v0.2`; the development branch `refactor/v2.3` points to the same commit).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -135,21 +135,21 @@ will be overwritten while suspended.
 
 | Item | Async v2.3 | FreeRTOS same logic |
 | --- | --- | --- |
-| `.text` | 6924 B | 6568 B |
+| `.text` | 6572 B | 6388 B |
 | `.data` | 4 B | 12 B |
 | `.bss` (incl. 16 KiB heap) | 18568 B | 16840 B |
-| Total | 25496 B | 23420 B |
+| Total | 25144 B | 23240 B |
 
 ### 5.2 Hardware DWT (STM32H750, 64 MHz HSI, DWT CYCCNT)
 
-Async v0.2: `Async_Now` 155/157 cycles cache-off and 62/66 cache-on; Yield 191/62 cycles;
-Notify wake 2048/836; WaitFor(2 ms) 129345/128512; combined wait 68054/65616.
+Async v0.2: `Async_Now` 159/162 cycles cache-off and 63/66 cache-on; Yield 194/58 cycles;
+Notify wake 1816/740; WaitFor(2 ms) 129240/128498; combined wait 67700/65477.
 100000 timestamp reads, 0 rollbacks.
 
 FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
 `vTaskDelay(2 ms)` 127933/127960; combined wait 63176/63607. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
 deadline earlier than the next tick triggers a busy-wait, so a 2 ms request measures ~2.02 ms; FreeRTOS `vTaskDelay` uses integer tick counts. This is a timing-semantics difference, not CPU overhead.
-### 5.3 2..10 tasks yielding concurrently (cycles per switch)
+### 5.3 2..10 tasks yielding concurrently (v0.2.2 data; cycles per switch)
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |

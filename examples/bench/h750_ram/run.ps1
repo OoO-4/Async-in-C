@@ -8,6 +8,7 @@ param(
     [int] $TaskDepth = 1,
     [int] $TaskSize = 64,
     [switch] $Fast,
+    [switch] $Alternate,
     [int] $Port = 61234,
     [int] $TimeoutSeconds = 90,
     [switch] $NoBuild
@@ -33,7 +34,7 @@ function Invoke-Native {
 $scriptDir = (Resolve-Path -LiteralPath $PSScriptRoot).Path
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..\..')).Path
 if (-not $NoBuild) {
-    & (Join-Path $scriptDir 'build.ps1') -TaskCount $TaskCount -TaskDepth $TaskDepth -TaskSize $TaskSize -Fast:$Fast
+    & (Join-Path $scriptDir 'build.ps1') -TaskCount $TaskCount -TaskDepth $TaskDepth -TaskSize $TaskSize -Fast:$Fast -Alternate:$Alternate
     if ($LASTEXITCODE -ne 0) { Stop-Run 'build failed' }
 }
 $elf = Join-Path $scriptDir 'ram.elf'
@@ -60,6 +61,7 @@ silent
 printf "MAGIC=%08x\n", *(unsigned int*)0x24040000
 x/16xw 0x24040000
 printf "RES magic=%08x cfsr=%08x tcb=%u n=%u depth=%u size=%u ready=%u current=%u peak=%u allocs=%u maxalloc=%u stack=%u limit=%08x paint=%u ldr=%08x fast=%u\n", *(unsigned int*)0x24040000, *(unsigned int*)0x24040004, *(unsigned int*)0x24040008, *(unsigned int*)0x2404000c, *(unsigned int*)0x24040010, *(unsigned int*)0x24040014, *(unsigned int*)0x24040018, *(unsigned int*)0x2404001c, *(unsigned int*)0x24040020, *(unsigned int*)0x24040024, *(unsigned int*)0x24040028, *(unsigned int*)0x2404002c, *(unsigned int*)0x24040030, *(unsigned int*)0x24040034, *(unsigned int*)0x24040038, *(unsigned int*)0x2404003c
+printf "ALT %u %u %u %u %u %u %u %u %u %u %u\n", *(unsigned int*)0x24040040,*(unsigned int*)0x24040044,*(unsigned int*)0x24040048,*(unsigned int*)0x2404004c,*(unsigned int*)0x24040050,*(unsigned int*)0x24040054,*(unsigned int*)0x24040058,*(unsigned int*)0x2404005c,*(unsigned int*)0x24040060,*(unsigned int*)0x24040064,*(unsigned int*)0x24040068
 set `$sp = `$orig_sp
 set `$pc = `$orig_pc
 detach
@@ -98,6 +100,9 @@ try {
 }
 $fault = [regex]::Match($text, 'FAULT CFSR=([0-9a-fA-F]+)')
 if ($fault.Success) { Write-Host $text; Stop-Run ('target fault CFSR=0x' + $fault.Groups[1].Value) }
+$am = [regex]::Match($text, 'ALT ((?:[0-9]+ ){10}[0-9]+)')
+$av = @()
+if ($am.Success) { $av = $am.Groups[1].Value.Trim() -split '\s+' | ForEach-Object { [Convert]::ToUInt32($_) } }
 $m = [regex]::Match($text, 'RES magic=([0-9a-fA-F]+) cfsr=([0-9a-fA-F]+) tcb=(\d+) n=(\d+) depth=(\d+) size=(\d+) ready=(\d+) current=(\d+) peak=(\d+) allocs=(\d+) maxalloc=(\d+) stack=(\d+) limit=([0-9a-fA-F]+) paint=(\d+) ldr=([0-9a-fA-F]+) fast=(\d+)')
 if (-not $m.Success) { Write-Host $text; Stop-Run 'could not parse RES' 2 }
 function V([int]$i) { [Convert]::ToUInt32($m.Groups[$i].Value) }
@@ -114,6 +119,14 @@ $lines = @(
     ('  CFSR                  : 0x' + $m.Groups[2].Value)
 )
 Write-Host ''
+if ($av.Count -eq 11 -and $av[0] -ne 0) {
+    $lines += @('', '  Async/AsyncFast 交替完成（3 轮）:',
+        ('    基线 heap            : ' + $av[1] + ' B'),
+        ('    Async 完成 current   : ' + $av[2] + ' B   peak: ' + $av[3] + ' B   theory: ' + $av[6] + ' B'),
+        ('    Fast  完成 current   : ' + $av[4] + ' B   peak: ' + $av[5] + ' B   theory: ' + $av[7] + ' B'),
+        ('    shared stack used    : ' + $av[8] + ' B'),
+        ('    mismatch             : ' + $av[10]))
+}
 $lines | ForEach-Object { Write-Host $_ }
 $lines | Set-Content (Join-Path $outDir 'result.txt') -Encoding UTF8
 Write-Host ''

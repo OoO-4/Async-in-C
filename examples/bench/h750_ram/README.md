@@ -38,3 +38,20 @@ maxalloc 96/144/336/1104 B，stack 120/160/352/1120 B。
 
 FreeRTOS 私有栈对比见 [freertos_h750_ram](../freertos_h750_ram/README.md) 与
 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。
+
+
+## Async/AsyncFast 交替完成（`-Alternate`）
+
+每轮 Async 一批、AsyncFast 一批，共 3 轮；worker run-to-completion。
+基线 `B=160 B`（控制 TCB+帧+头）；Async 批峰值 `B + 40N + 56 + TASK_SIZE`，
+Fast 批峰值 `B + 40N`，每批结束 current 回到 `B`。
+
+| N（S=64） | Async peak / 理论 | Fast peak / 理论 | current | mismatch |
+| --- | --- | --- | --- | --- |
+| 1 | 320 / 320 | 200 / 200 | 160 | 0 |
+| 2 | 360 / 360 | 240 / 240 | 160 | 0 |
+| 4 | 440 / 440 | 320 / 320 | 160 | 0 |
+| 8 | 600 / 600 | 480 / 480 | 160 | 0 |
+
+TASK_SIZE=16/64/256 时 Async peak=392/440/632（理论一致）；depth=4 时 stack=400，
+heap 不变。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md) §4.3。

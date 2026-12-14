@@ -16,7 +16,8 @@
 - 任务数量/深度/体型参数化；`run.ps1 -TaskCount N -TaskDepth D -TaskSize S [-Fast]`；
 - FreeRTOS 用 `xTaskCreate` 私有栈 + heap_4，测 heap 已用和
   `uxTaskGetStackHighWaterMark`；
-- 详细理论/实测见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md)。
+- 交替完成 `-Alternate`：Async/Fast 各一批轮换 3 轮，检查 current 回基线、peak 对理论；
+- 详细理论/实测见 [docs/RAM_REPORT.md](../docs/RAM_REPORT.md) 与 [docs/TEST_AUDIT.md](../docs/TEST_AUDIT.md)。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
@@ -66,16 +67,16 @@
 | 到期（排序+摘取） | 125 / 648 | 657 / 52 |
 | NextDeadline | 48 / 282 | 253 / 19 |
 
-> 旧队列 Cache 开数据受无序表遍历/代码布局影响偏大，作为趋势对比；新队列 `NextDeadline`
-> O(1)，删除/到期在 Cache 开时明显降低。详细数据见各目录 `RESULT.md`。
+> **注意：旧队列对比表存疑**：Cache 关的 NextDeadline=48 cycles 低于 32 节点 O(n) 扫描的
+> 理论下限；该表只用于说明算法趋势，不作精确倍数结论。详见 [docs/TEST_AUDIT.md](../docs/TEST_AUDIT.md)。
 
 ## 占用（RAM 加载 ELF，含全部基准代码，非纯内核）
 
 | 项 | Async | FreeRTOS |
 | --- | --- | --- |
-| `.text` | 6924 B | 6568 B |
+| `.text` | 6572 B | 6388 B |
 | `.data` | 4 B | 12 B |
 | `.bss` | 18568 B | 16840 B |
-| 合计 | 25496 B | 23420 B |
+| 合计 | 25144 B | 23240 B |
 
 `examples/STM32H750VBTX` 仍是 v0.1 原理示例；v0.2 的可运行测试样例以本目录为准。
