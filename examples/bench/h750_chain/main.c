@@ -232,7 +232,7 @@ Async(void, control, (void))
     uint32_t baseline = g_heap_current;
     uint32_t base_before = (uint32_t)async_kernel.stack_base;
     g_heap_peak = g_heap_current;
-    uint32_t expected = baseline + TASK_COUNT * (CHAIN_FAST ? 40u : (144u + (uint32_t)TASK_SIZE));
+    uint32_t expected = baseline + (CHAIN_FAST ? 40u : TASK_COUNT * (144u + (uint32_t)TASK_SIZE));
     uint32_t mismatch = 0;
 
     (void)Async_TaskCreate(chain_task);

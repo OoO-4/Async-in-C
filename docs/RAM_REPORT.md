@@ -1,7 +1,7 @@
 # v0.2 RAM 分配 / 水位线测试报告
 
 日期：2026-12-14
-分支：`v0.2`（v0.2.9）
+分支：`v0.2`（v0.2.10）
 目标板：STM32H750VBTX（ST-LINK/V2），AXI SRAM 512 KiB，HSI 64 MHz，RAM 加载。
 工具：`examples/bench/h750_ram/run.ps1`（heap 统计 + 共享栈 painting）。
 
@@ -120,11 +120,14 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 - 未观察到 heap 分配失败（64 KiB heap 远大于测试峰值 4736 B）；
 - 所有任务挂起帧持久存活，`heap current == heap peak`；无频繁分配/释放抖动。
 
-## 4.0 同功能链式 A/B：唯一差异是帧在 heap 还是 stack
+## 4.0 同功能链式 A/B：帧与 TCB 都在 heap 还是 stack
 
 `examples/bench/h750_chain`：N 个任务链式创建（task i 创建 task i+1 后等待），
 全部同时挂起，再按 LIFO 唤醒退出；每个任务有相同 `TASK_SIZE` 本地数组、`TASK_DEPTH`
-递归和局部 guard；仅用 `-Fast` 切换任务函数为 `AsyncFast` / `Async`。
+递归和局部 guard；仅用 `-Fast` 切换任务函数为 `AsyncFast`/`Async`。
+默认 `ASYNC_FAST_TCB_IN_STACK=1`：AsyncFast 的 TCB 也放在任务栈帧内，首次进入时从
+临时堆 TCB 迁移到栈并释放旧堆 TCB。
+
 两边 heap 基线 `B`（控制任务）相同：N=1 时 144 B，N≥2 时 152 B。
 
 ### N=4，size64，depth1
@@ -132,48 +135,55 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 | 项 | Async | AsyncFast | 差 |
 | --- | --- | --- | --- |
 | heap current（结束后） | 152 B | 152 B | 0 |
-| heap peak | 984 B | 312 B | **−672 B** |
+| heap peak | 984 B | 192 B | **−792 B** |
 | heap allocations | 10 | 6 | −4 |
 | maxalloc | 160 B（任务帧） | 104 B（控制帧） | — |
-| 共享栈水位 | 176 B | 744 B | **+568 B** |
+| 共享栈水位 | 176 B | 872 B | **+696 B** |
 | stack_base 前/后 | 0x2407FFD0 / 同 | 0x2407FFD0 / 同 | — |
 | mismatch | 0 | 0 | — |
 
-- heap 差 672 B = 4 × (帧 payload 160 B + 8 B header)，正好是 4 个任务函数帧；
-- Async 每任务 = TCB 40 + 帧块 168 = 208 B；AsyncFast 每任务只有 TCB 40 B；
-- Async 共享栈只保留控制/入口临时帧（176 B），不随 N 增长；
-- AsyncFast 共享栈包含 4 个嵌套任务帧（744 B），随 N 线性增长。
+- Async 每任务在 heap：TCB 40 + 帧 160 + 8 B header = 208 B；B+4×208=984 B；
+- AsyncFast 每任务帧在共享栈，TCB 也在共享栈（`AsyncFastTcbStorage` 32 B/任务）；
+  heap 只保留创建瞬间的 40 B 临时 TCB（首次进入时迁移并释放），链式逐个创建时
+  heap peak = B+40 = 192 B；结束后 current=B；
+- heap 差 792 B = Async 4×(40+168) − Fast 瞬间 40 B；
+- AsyncFast 共享栈 872 B 包含 4 个任务帧 + 4 个 32 B 栈上 TCB；
+- 若 N 个 Fast 任务在运行前**一次性创建**，heap 峰值仍会出现 N 个临时 TCB（B+N×40），
+  进入后逐步释放；本链式测试逐个创建，峰值只有 B+40。
 
 ### N 扫描（size64，depth1）
 
 | N | Async heap peak / stack | AsyncFast heap peak / stack |
 | --- | --- | --- |
-| 1 | 352 / 176 | 184 / 264 |
-| 2 | 568 / 176 | 232 / 424 |
-| 4 | 984 / 176 | 312 / 744 |
-| 8 | 1816 / 176 | 472 / 1384 |
+| 1 | 352 / 176 | 184 / 296 |
+| 2 | 568 / 176 | 192 / 488 |
+| 4 | 984 / 176 | 192 / 872 |
+| 8 | 1816 / 176 | 192 / 1640 |
 
-Async heap 每任务 +208 B，stack 恒 176 B；AsyncFast heap 每任务 +40 B，stack 每任务约 +160 B。
+Async heap 每任务 +208 B，stack 恒 176 B；AsyncFast heap 仅瞬时 +40 B（不随 N 增长），
+stack 每任务约 +192 B（160 B 帧 + 32 B TCB 存储）。
 
 ### 深度/体型（N=4）
 
 | 配置 | Async heap peak / stack | AsyncFast heap peak / stack |
 | --- | --- | --- |
-| depth=4 | 984 / 288 | 312 / 928 |
-| depth=8 | 984 / 608 | 312 / 1248 |
-| size=16 | 792 / 128 | 312 / 552 |
-| size=256 | 1752 / 368 | 312 / 1512 |
-| size=1024 | 4824 / 1136 | 312 / 4584 |
+| depth=2 | 984 / 176 | 192 / 896 |
+| depth=4 | 984 / 288 | 192 / 1056 |
+| depth=8 | 984 / 608 | 192 / 1376 |
+| size=16 | 792 / 128 | 192 / 680 |
+| size=64 | 984 / 176 | 192 / 872 |
+| size=256 | 1752 / 368 | 192 / 1640 |
+| size=1024 | 4824 / 1136 | 192 / 4712 |
 
-体型增加：Async heap 线性增长；AsyncFast heap 不变，增量全部在 stack。
-深度增加：两者 heap 不变；Async 栈增加递归深度，AsyncFast 栈同时含嵌套任务帧和递归。
+体型增加：Async heap 线性增长；AsyncFast heap 不变，帧+TCB 增量全部在 stack。
+深度增加：两者 heap 不变；Async 栈增加递归深度，AsyncFast 栈同时含嵌套任务帧/TCB 和递归。
 全部配置 `current == baseline`、`stack_base` 恢复、`mismatch=0`。
 
 > 注意：下面 §4.1 的 `h750_ram -Fast` 是“Async 持久挂起 vs AsyncFast 顺序执行完”，
 > 两者功能不同，只用于观察 TCB/heap 与栈的极端差异，不能用于证明同功能下的帧位置差异；
 > 同功能对照以本节为准。
 
-## 4.1 AsyncFast 版本（共享栈、无迁移帧）
+## 4.1 AsyncFast 版本（共享栈、无迁移帧、TCB 在栈）
 
 `AsyncFast` 任务不分配持久 heap 帧；本测试的 fast worker 不挂起、顺序执行完即退出；
 worker 的本地数组/depth 递归只占用共享栈。
@@ -181,21 +191,23 @@ worker 的本地数组/depth 递归只占用共享栈。
 
 | 测试 | Async heap current/peak | AsyncFast heap current/peak | Async stack used | AsyncFast stack used |
 | --- | --- | --- | --- | --- |
-| N=1, size64, depth1 | 320/320 | 128/168 | 160 | 160 |
-| N=2 | 512/512 | 128/208 | 160 | 160 |
-| N=4 | 896/896 | 128/288 | 160 | 160 |
-| N=8 | 1672/1672 | 136/456 | 160 | 160 |
-| N=4 depth4 | 896/896 | 128/288 | 288 | 400 |
-| N=4 depth8 | 896/896 | 128/288 | 608 | 720 |
-| N=4 size256 | 1664/1664 | 128/288 | 352 | 352 |
-| N=4 size1024 | 4736/4736 | 128/288 | 1120 | 1120 |
+| N=1, size64, depth1 | 320/320 | 128/168 | 160 | 192 |
+| N=2 | 512/512 | 128/208 | 160 | 192 |
+| N=4 | 896/896 | 128/288 | 160 | 192 |
+| N=8 | 1672/1672 | 136/456 | 160 | 192 |
+| N=4 depth4 | 896/896 | 128/288 | 288 | 432 |
+| N=4 depth8 | 896/896 | 128/288 | 608 | 752 |
+| N=4 size256 | 1664/1664 | 128/288 | 352 | 384 |
+| N=4 size1024 | 4736/4736 | 128/288 | 1120 | 1152 |
 
 结论：
-- AsyncFast 的 heap 峰值只包含 TCB（每个 40 B，含 8 B allocator 头），没有 Async 帧；
-  N=4 时 AsyncFast 峰值 288 B vs Async 896 B；
-- AsyncFast 的栈水位随 depth/size 增加，但 N 个任务共享同一栈，N 不增加栈峰值；
-- Async 因每个挂起任务持有独立帧，heap 随 N/depth/size 增加；两者栈水位在相同负载下
-  基本一致（执行中调用链相同）。
+- 本模式一次性创建 N 个 Fast 任务后才运行：创建阶段仍会临时分配 N 个堆 TCB（40 B/个），
+  所以 heap peak 仍为 128+N×40（N=4 为 288 B）；任务首次进入后迁移到栈帧并释放旧堆 TCB，
+  稳态 heap current 回到 128 B；链式逐个创建时峰值仅 B+40（见 §4.0）；
+- AsyncFast 的 TCB 现在也在共享栈（每任务 +32 B 存储）；本模式一次只运行一个 Fast worker，
+  所以 stack 只增 32 B（160→192）；N 个 Fast 同时嵌套挂起时栈随 N 增长（见 §4.0）；
+- Async 因每个挂起任务持有独立堆帧，heap 随 N/depth/size 增加；Async stack 也包含入口临时帧；
+- 同功能对照不能看本表的一次性创建/顺序执行模型，应以 §4.0 为准。
 
 ## 4.2 与 FreeRTOS 的 RAM 对比（heap 实际用量与 stack 水位分离）
 
@@ -217,17 +229,18 @@ FreeRTOS 版本：`examples/bench/freertos_h750_ram`，heap_4，任务私有栈�
 
 \* FreeRTOS `heap actual used = 64 KiB - xPortGetFreeHeapSize()`，**包含** worker 私有栈、
 TCB、idle 任务和控制任务；worker 私有栈的内存已经在这里，不应再重复加到 heap。
-Async/AsyncFast 的 heap 只含 TCB/迁移帧；任务共享栈在 heap 之外。
+Async 的 heap 含 TCB/迁移帧；AsyncFast 稳态 heap 无 TCB（栈上 TCB），
+仅创建瞬间有一个/批临时堆 TCB；任务共享栈在 heap 之外。
 
 ### 4.2.2 stack 水位（字节 / words）
 
 | 配置 | Async 共享栈 water | AsyncFast 共享栈 water | FreeRTOS 主栈 MSP used | FreeRTOS worker 私有栈 high-water* |
 | --- | --- | --- | --- | --- |
-| N=1..8, size64, depth1 | 160 | 160 | 88 | 134 words ≈ 536 B 剩余 |
-| N=4 depth4 | 288 | 400 | 88 | 170 words |
-| N=4 depth8 | 608 | 720 | 88 | 218 words |
-| N=4 size256 | 352 | 352 | 88 | 134 words |
-| N=4 size1024 | 1120 | 1120 | 88 | 134 words |
+| N=1..8, size64, depth1 | 160 | 192 | 88 | 134 words ≈ 536 B 剩余 |
+| N=4 depth4 | 288 | 432 | 88 | 170 words |
+| N=4 depth8 | 608 | 752 | 88 | 218 words |
+| N=4 size256 | 352 | 384 | 88 | 134 words |
+| N=4 size1024 | 1120 | 1152 | 88 | 134 words |
 
 \* `worker 私有栈 high-water` 是 `uxTaskGetStackHighWaterMark` 返回的**剩余** words，
 不是已用；其内存已计入 §4.2.1 的 FreeRTOS heap，不重复计入 stack 汇总。
@@ -242,14 +255,14 @@ FreeRTOS 主栈 MSP 通过 painting（从当前 `_estack` 向下 16 KiB）测量
 
 | 配置 | Async 合计 | AsyncFast 合计 | FreeRTOS 合计 |
 | --- | --- | --- | --- |
-| N=1, size64, depth1 | 480 | 328 | 3112 |
-| N=2 | 672 | 368 | 3904 |
-| N=4 | 1056 | 448 | 5488 |
-| N=8 | 1832 | 616 | 8656 |
-| N=4 depth4 | 1184 | 688 | 7024 |
-| N=4 depth8 | 1504 | 1008 | 9072 |
-| N=4 size256 | 2016 | 640 | 6256 |
-| N=4 size1024 | 5856 | 1408 | 9328 |
+| N=1, size64, depth1 | 480 | 360 | 3112 |
+| N=2 | 672 | 400 | 3904 |
+| N=4 | 1056 | 480 | 5488 |
+| N=8 | 1832 | 648 | 8656 |
+| N=4 depth4 | 1184 | 720 | 7024 |
+| N=4 depth8 | 1504 | 1040 | 9072 |
+| N=4 size256 | 2016 | 672 | 6256 |
+| N=4 size1024 | 5856 | 1440 | 9328 |
 
 ### 4.2.4 口径说明与结论
 
@@ -257,11 +270,11 @@ FreeRTOS 主栈 MSP 通过 painting（从当前 `_estack` 向下 16 KiB）测量
   FreeRTOS 的 worker 在 PSP 私有栈（内存来自 heap），主栈 MSP 只承载异常/ISR 88 B；
   因此 **160 vs 88 不是同一类 stack 对比**；FreeRTOS 的 worker 栈成本体现在 heap 中
   （N=4 默认 heap 中 worker 约 4×792 B：704 B 栈 + 约 88 B TCB/开销）。
-- Async 每个挂起任务持有精确大小的堆帧；AsyncFast 只保留 TCB + 共享栈水位；
+- Async 每个挂起任务持有精确大小的堆帧；AsyncFast 的 TCB 与帧都在共享栈，heap 仅创建瞬时临时 TCB；
   FreeRTOS 每个任务必须预留完整私有栈：N 增加时 heap 线性增加（N=4 5400 B，
   N=8 8568 B）。
-- 合计口径下（N=4 size64）：Async 1056 B，AsyncFast 448 B，FreeRTOS 5488 B；
-  AsyncFast 约为 FreeRTOS 的 1/12，Async 约为 1/5；但 AsyncFast 仍要求进入/退出顺序，
+- 合计口径下（N=4 size64）：Async 1056 B，AsyncFast 480 B，FreeRTOS 5488 B；
+  AsyncFast 约为 FreeRTOS 的 1/11，Async 约为 1/5；但 AsyncFast 仍要求进入/退出顺序，
   内部可交错，不能直接替代任意并发任务模型。
 - 主栈 MSP 88 B 在所有配置下不变，因为 ISR/启动路径深度不随 worker 栈/任务数变化；
   worker 私有栈水位随 depth/size 变化，但已计入 heap。
@@ -286,35 +299,38 @@ N≥2 为 192 B）。
   - N 个 TCB：`N×40 B`；
   - N 个帧：payload `88 + TASK_SIZE`（Wait/guard 局部变量），另加 8 B 头；
   - 合计：`N×(40 + 88 + S + 8) = N×(136+S)`；
-- AsyncFast 批：只有 N 个 TCB，无 heap 帧，`N×40 B`；
+- AsyncFast 批：TCB 也在共享栈（`AsyncFastTcbStorage` 32 B/任务），无持久 heap TCB/帧；
+  创建瞬间各有一个 40 B 临时堆 TCB，首次进入迁移后释放；创建是逐个进行的，
+  所以 Fast 批的堆峰值只有 `B+40`，小于 Async 帧峰值；
 - 全部同时存活时：
-  `peak = B + N×(136+S) + N×40`；
+  `peak = B + N×(136+S)`（TCB 项 `N×40` 已转移到 stack）；
 - 全部退出后：`current = B`；
-- 2 轮总分配次数：`2 + 2×3N = 2 + 6N`；
-- 栈：Fast 帧嵌套在共享栈上，Async 创建于 Fast 边界之下；退出后
-  `async_kernel.stack_base` 必须回到进入前的值，第 2 轮栈高水位应与第 1 轮相同（不累积）。
+- 2 轮总分配次数：`2 + 2×3N = 2 + 6N`（临时 TCB 的 malloc 仍计数，但会被 free）；
+- 栈：Fast 帧 + 栈上 TCB 嵌套在共享栈上（每任务 +32 B TCB），Async 创建于 Fast 边界之下；
+  退出后 `async_kernel.stack_base` 必须回到进入前的值，第 2 轮栈高水位应与第 1 轮相同。
 
 ### 实测
 
 | N（S=64，depth=1） | baseline | 结束后 current | peak / 理论 | stack r1/r2 | stack_base 前/后 | mismatch |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 184 | 184 | 424 / 424 | 320 / 320 | 0x2407FFD0 / 同 | 0 |
-| 2 | 192 | 192 | 672 / 672 | 472 / 472 | 0x2407FFD0 / 同 | 0 |
-| 4 | 192 | 192 | 1152 / 1152 | 776 / 776 | 0x2407FFD0 / 同 | 0 |
-| 8 | 192 | 192 | 2112 / 2112 | 1384 / 1384 | 0x2407FFD0 / 同 | 0 |
+| 1 | 184 | 184 | 384 / 384 | 352 / 352 | 0x2407FFD0 / 同 | 0 |
+| 2 | 192 | 192 | 592 / 592 | 536 / 536 | 0x2407FFD0 / 同 | 0 |
+| 4 | 192 | 192 | 992 / 992 | 904 / 904 | 0x2407FFD0 / 同 | 0 |
+| 8 | 192 | 192 | 1792 / 1792 | 1664 / 1664 | 0x2407FFD0 / 同 | 0 |
 
 其他参数（N=4）：
 
 | 配置 | peak / 理论 | stack r1/r2 | mismatch |
 | --- | --- | --- | --- |
-| TASK_SIZE=16 | 960 / 960 | 536 / 536 | 0 |
-| TASK_SIZE=64 | 1152 / 1152 | 776 / 776 | 0 |
-| TASK_SIZE=256 | 1920 / 1920 | 1736 / 1736 | 0 |
-| TASK_DEPTH=4 | 1152 / 1152 | 896 / 896 | 0 |
+| TASK_SIZE=16 | 800 / 800 | 664 / 664 | 0 |
+| TASK_SIZE=64 | 992 / 992 | 904 / 904 | 0 |
+| TASK_SIZE=256 | 1760 / 1760 | 1864 / 1864 | 0 |
+| TASK_DEPTH=4 | 992 / 992 | 1024 / 1024 | 0 |
 
 结果：
 
-- 全部 2N 个任务同时挂起；Async 帧全部在 heap；
+- 全部 2N 个任务同时挂起；Async 帧/TCB 在 heap；AsyncFast 帧/TCB 在共享栈（每次创建有
+  40 B 临时堆 TCB，首次进入即释放）；
 - 非 FIFO 执行：F0 在内层挂起期间运行并在日志中计数（每轮至少 1 次），且不能退出；
 - 交替退出后 `current == baseline`，没有 TCB/帧泄漏；
 - `stack_base` 前后一致，stack 高水位第 2 轮与第 1 轮完全一致，说明栈空间已恢复并可复用；

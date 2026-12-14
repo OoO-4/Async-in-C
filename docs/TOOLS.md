@@ -6,9 +6,9 @@
 > 相关：[README](../README.md) · 安装脚本 [tools/install-tools.mjs](../tools/install-tools.mjs) ·
 > 真机调试脚本 [tools/debug-h750.ps1](../tools/debug-h750.ps1)
 >
-> **数据版本说明**：当前版本 `v0.2.9`。§9–§17 保留当时的调试记录与数据，
+> **数据版本说明**：当前版本 `v0.2.10`。§9–§17 保留当时的调试记录与数据，
 > 其中的旧数值（如 2021 µs、2043/822、233/68）为历史快照；当前完整数据见 README、
-> `docs/VERIFY_v0.2.9.md`、`examples/bench/*/RESULT.md` 与 §18。
+> `docs/VERIFY_v0.2.10.md`、`examples/bench/*/RESULT.md` 与 §19。
 
 ---
 
@@ -591,3 +591,17 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   + 主栈 MSP 88 B；Async 896 B + 共享栈 160 B；详见 `docs/RAM_REPORT.md` §4.2。
 - 当前测试回归：host 219、GCC 35/35、Zig 30/30、QEMU lib/time、H750 Async/FreeRTOS 64/480、
   RAM 矩阵、TCM/ITCM、旧/新定时器均 PASS。
+
+
+## 19. v0.2.10 AsyncFast TCB 进栈（2026-12-14）
+
+- `ASYNC_FAST_TCB_IN_STACK=1`（默认）：首次进入 AsyncFast 时把临时堆 TCB 迁移到任务帧内
+  `AsyncFastTcbStorage`（32 B/任务），释放旧堆 TCB；退出在 cleanup 中切走。
+- 配置置 0 可回到 v0.2.9 堆 TCB 行为。
+- 同功能链式 A/B：N=4 size64 Async heap peak 984 / stack 176；AsyncFast heap peak 192 /
+  stack 872；AsyncFast heap 只保留创建瞬间 40 B 临时 TCB，帧与 TCB 均在栈。
+- 同时挂起交替：peak 992、stack 904、mismatch=0（理论 `B+N×(136+S)`）。
+- TCM/ITCM 重跑：AXI 225/415/1956；ITCM+DTCM+static 74/127/746（Cache 关/开，Yield/帧/跳板）。
+- 回归：host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash 均 PASS。
+- 限制：创建瞬间仍分配临时堆 TCB；N 个 Fast 任务一次性创建时 heap 峰值仍含 N 个临时 TCB；
+  AsyncFast 需以任务函数方式运行。

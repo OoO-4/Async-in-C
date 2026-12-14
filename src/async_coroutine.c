@@ -4,7 +4,8 @@
  *  - async：按入口实际栈帧大小自动 malloc 精确堆帧，拷贝后把 SP 恢复到共享栈边界；
  *           退出时把堆帧拷回原栈位置、释放，并恢复 FP/SP 供函数正常返回。
  *  - asyncFast：不迁移栈帧，记录共享栈边界；内部挂起/执行/阻塞可交错，
- *    但退出顺序必须后进先出，只在 cleanup 时检查 fast_top。
+ *    但退出顺序必须后进先出，只在 cleanup 时检查 fast_top；
+ *    默认 TCB 在首次进入时从临时堆 TCB 迁移到任务帧内（ASYNC_FAST_TCB_IN_STACK）。
  */
 #include "async/async.h"
 #include "async_internal.h"
@@ -111,12 +112,55 @@ __attribute__((naked, used)) void __Async_CoroutineExit(AsyncCoroutineScope *sco
 
 /* ---------------- asyncFast：共享栈，不迁移，LIFO ---------------- */
 
-void ______Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp)
+_Static_assert(sizeof(AsyncTcb) <= sizeof(AsyncFastTcbStorage),
+               "AsyncFastTcbStorage is too small");
+
+#if ASYNC_FAST_TCB_IN_STACK
+/* 首次进入 AsyncFast：把创建时分配的 TCB（通常在堆上）迁移到任务帧内的栈上 TCB，
+ * 释放旧堆 TCB，并替换运行队列中的节点。之后该任务一直使用栈上 TCB；
+ * 退出时 TCB 随任务帧回收。 */
+static AsyncTcb *AsyncFast_MigrateTcb(AsyncTcb *old, AsyncFastTcbStorage *storage)
+{
+    AsyncTcb *nw = (AsyncTcb *)(void *)storage;
+    *nw = *old;
+    nw->heap = 0;
+    nw->stack = 1;
+    if (old->next == old) {
+        nw->next = nw;
+        nw->prev = nw;
+    } else {
+        AsyncTcb *nx = old->next;
+        AsyncTcb *pv = old->prev;
+        nw->next = nx;
+        nw->prev = pv;
+        nx->prev = nw;
+        pv->next = nw;
+    }
+    async_kernel.running = nw;
+#if ASYNC_ENABLE_HEAP
+    if (old->heap) {
+        free(old);
+    }
+#endif
+    return nw;
+}
+#endif
+
+void ______Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp,
+                                       AsyncFastTcbStorage *stack_tcb)
 {
     if (!scope || async_kernel.stack_base < sp) {
         Async_Panic(ASYNC_ERR_STATE);
     }
-    scope->task = async_kernel.running;
+    AsyncTcb *task = async_kernel.running;
+#if ASYNC_FAST_TCB_IN_STACK
+    if (task && task != &async_kernel.system && !task->stack && stack_tcb) {
+        task = AsyncFast_MigrateTcb(task, stack_tcb);
+    }
+#else
+    (void)stack_tcb;
+#endif
+    scope->task = task;
     scope->sp = sp;
     scope->hp = sp;
     scope->size = async_kernel.stack_base - sp;
@@ -124,12 +168,14 @@ void ______Async_CoroutineEnterFastBody(AsyncCoroutineScope *scope, AsyncReg sp)
     scope->prev_fast = async_kernel.fast_top;
     async_kernel.fast_top = scope;
     async_kernel.stack_base = sp;
-    async_kernel.running->fast = scope;
+    task->fast = scope;
 }
 
-__attribute__((naked, used)) void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope __attribute__((unused)))
+__attribute__((naked, used)) void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope __attribute__((unused)),
+                                                              AsyncFastTcbStorage *stack_tcb __attribute__((unused)))
 {
     __asm__ volatile(".syntax unified\n\t"
+                     "mov r2, r1\n\t"
                      "mov r1, sp\n\t"
                      "push {lr}\n\t"
                      "bl ______Async_CoroutineEnterFastBody\n\t"
@@ -155,4 +201,9 @@ void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope)
                          : NULL;
     }
     scope->flags = 0;
+    if (task && task->stack) {
+        /* 栈上 TCB 在任务函数帧内；必须在函数返回前完成调度器退出并切走，
+         * 否则 TaskExit 会访问已回收的栈帧。 */
+        AsyncScheduler_ExitCurrentFastTask();
+    }
 }

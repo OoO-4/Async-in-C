@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 > + force-inlined suspension points**, targeting single-core Cortex-M (Thumb-1/2), with
 > **no interrupt masking and no hardware atomics** in the switch/sync paths.
 
-**Status: relatively stable release v0.2.9 (`v0.2`/`main`; `refactor/v2.3` is a historical development branch).
+**Status: relatively stable release v0.2.10 (`v0.2`/`main`; `refactor/v2.3` is a historical development branch).
 It is still an experimental project — review §7/§8 limitations before production use.**
 `main` keeps v1; `refactor/v2`/`v2.2` are historical; `legacy/` keeps v1 sources.
 
@@ -33,7 +33,9 @@ It is still an experimental project — review §7/§8 limitations before produc
   functions each own their heap frame — no fixed per-task stack, avoiding over/under-allocation.
 - **`AsyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
   the boundary; suspended frames stay on the shared stack. Entry/exit order is inner-first;
-  internal suspend/run/block may interleave. Non-top fast tasks are no longer deferred: the
+  internal suspend/run/block may interleave. The fast TCB is also migrated into the task frame on
+first entry (`ASYNC_FAST_TCB_IN_STACK=1`, default; 32 B on target) and the old heap TCB is freed;
+a temporary heap TCB still exists at creation. Non-top fast tasks are no longer deferred: the
   exit path checks `fast_top` and rejects an outer task returning before its inner frames.
 - **No IRQ masking / hardware atomics**: ISR side only sets software flags/pushes a lock-free
   wake ring; lists/timers/run queue are manipulated in task context.
@@ -43,10 +45,10 @@ It is still an experimental project — review §7/§8 limitations before produc
 
 | Operation | Heap | Frame copy | Notes |
 | --- | --- | --- | --- |
-| Heap task creation | small TCB | no | no fixed task stack allocation |
+| Task creation | Async: small TCB; AsyncFast: temporary TCB | no | no fixed task stack; fast TCB moves to stack on first entry |
 | `Async` entry | malloc actual frame size | one exact copy | nested async functions migrate their own frames |
 | `Async` exit | free | one exact copy back | restore original stack position |
-| `AsyncFast` entry/exit | no | no | shared stack, LIFO |
+| `AsyncFast` entry/exit | first entry frees temp TCB; none after | no | shared stack, LIFO; 32 B TCB in frame |
 | Task switch / Yield | no | no | save/restore FP/PC/SP, O(1) |
 | Wait suspend / notify wake | no | no | O(1) list ops; ISR wake ring |
 | Timed / combined wait | no | no | O(1) unordered insert + on-demand merge sort |
@@ -164,7 +166,7 @@ Notify wake 1861/763; WaitFor(2 ms) 129368/128512; combined wait 67914/65464.
 FreeRTOS (same-priority taskYIELD): 350/91 cycles; binary semaphore 3670/1849;
 `vTaskDelay(2 ms)` 127933/127960; combined wait 63176/63607. Notes: Async's timeout uses a 16.16 timestamp plus a 1 ms tick check,
 deadline earlier than the next tick triggers a busy-wait, so a 2 ms request measures ~2.02 ms; FreeRTOS `vTaskDelay` uses integer tick counts. This is a timing-semantics difference, not CPU overhead.
-### 5.3 2..10 tasks yielding concurrently (v0.2.9 data; cycles per switch)
+### 5.3 2..10 tasks yielding concurrently (v0.2.9 data; Async path unchanged in v0.2.10)
 
 | n | Async off/on | FreeRTOS off/on |
 | --- | --- | --- |
@@ -188,10 +190,10 @@ Most hardware benchmarks are RAM-loaded; `examples/bench/h750_flash` programs in
 
 | Configuration | Fast Yield | Async entry+exit | Nested trampoline | Maintain |
 | --- | --- | --- | --- | --- |
-| AXI code + AXI stack/static | 235 / 69 | 413 / 129 | 1844 / 755 | 0 / 91 |
-| ITCM code + AXI stack/static | 136 / 71 | 316 / 131 | 1198 / 731 | 0 / 92 |
-| ITCM code + DTCM stack | 148 / 74 | 213 / 127 | 1001 / 733 | 0 / 0 |
-| ITCM code + DTCM stack/static | 74 / 74 | 127 / 127 | 727 / 727 | 0 / 0 |
+| AXI code + AXI stack/static | 225 / 69 | 415 / 144 | 1956 / 770 | 0 / 91 |
+| ITCM code + AXI stack/static | 147 / 70 | 316 / 131 | 1243 / 744 | 0 / 92 |
+| ITCM code + DTCM stack | 112 / 73 | 213 / 127 | 1012 / 750 | 0 / 0 |
+| ITCM code + DTCM stack/static | 74 / 73 | 127 / 127 | 746 / 746 | 0 / 0 |
 
 ### 5.5 Old vs new timer queue (isolated firmware, 32 nodes, 8 reps)
 
@@ -227,7 +229,9 @@ fractional time; otherwise fall back to the newest tick start (<1 ms, never back
 5. Static task API changed to `Async_TaskCreateStatic(storage, fn)` (no private stack);
 6. No priorities/tickless/semaphores, no CI/static analysis; `legacy/` pending cleanup;
 8. TCM/ITCM capacity is limited (DTCM 128 KiB, ITCM 64 KiB); moving statics/heap to DTCM or
-   code to ITCM requires stack/data budget checks (~66 KiB .bss and ~5.2 KiB code here);
+   code to ITCM requires stack/data budget checks (~66 KiB .bss and ~5.3 KiB code here);
+9. AsyncFast TCB-on-stack adds 32 B stack per nested fast task; creation still needs a temporary
+   heap TCB (freed on first entry), and AsyncFast must be run as a task entry, not called directly;
 7. The old `examples/STM32H750VBTX` example still uses the v1 API.
 
 ## 8. Development and testing
@@ -246,8 +250,8 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang compile-only
 .\tools\debug-h750.ps1
 ```
 
-Branches: `v0.2`/`main` (relatively stable, v0.2.9); `v0.1` (v1 principle experiment);
-`refactor/v2.3` is a development-line branch; the current stable line is `v0.2`/`main` (v0.2.9).
+Branches: `v0.2`/`main` are the current stable line (v0.2.10); `v0.1` keeps the v1 principle
+experiment; `refactor/v2.3` is a development-line branch.
 
 ## 9. License
 

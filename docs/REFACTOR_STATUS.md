@@ -414,5 +414,20 @@ powershell -File tests\compile\matrix.ps1
 - [x] N=4 size64：Async heap peak 984 / stack 176；AsyncFast heap 312 / stack 744；
       heap 差 672=4 个帧；stack 差 568；全部 mismatch=0。
 - [x] N=1..8、depth2/4/8、size16/256/1024 全矩阵验证：Async 帧在 heap（heap 随 N/体型增），
-      AsyncFast 帧在 stack（heap 只增 TCB、stack 随 N/体型/深度增）。
+      AsyncFast 帧在 stack（v0.2.9 时 heap 只增 TCB；v0.2.10 起 TCB 也在 stack，见下）。
 - [x] RAM_REPORT 新增 §4.0；旧 `h750_ram -Fast` 标明功能不同；README/audit/VERIFY 更新。
+
+
+## 2026-12-14 21:35–22:00（v0.2.10：AsyncFast TCB 进共享栈）
+
+- [x] 首次进入 AsyncFast 时把临时堆 TCB 迁移到任务帧内 `AsyncFastTcbStorage`（32 B/任务），
+      释放旧堆 TCB；`AsyncTcb` 增加 `stack` 标志；配置 `ASYNC_FAST_TCB_IN_STACK` 默认 1。
+- [x] 退出在 `____Async_CoroutineExitFast` cleanup 中调用 `AsyncScheduler_ExitCurrentFastTask`，
+      避免 TaskExit 访问已回收的栈帧；QEMU 嵌套/乱序退出全部 PASS。
+- [x] 链式 A/B：N=4 size64 Async heap 984/stack 176；AsyncFast heap 192/stack 872；
+      N=1..8 AsyncFast heap 184/192/192/192、stack 296/488/872/1640；全部 mismatch=0。
+- [x] 交替：peak 992、stack 904、mismatch=0；理论改为 `peak=B+N×(136+S)`。
+- [x] TCM/ITCM 重跑：AXI 225/415/1956；ITCM+DTCM+static 74/127/746。
+- [x] host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash PASS；v0.2.9 已推送，v0.2.10 本地。
+- 限制：创建瞬间仍分配临时堆 TCB；一次性创建 N 个 Fast 时 heap 峰值仍含 N 个临时 TCB；
+  AsyncFast 需作为任务函数运行，不能直接当普通函数调用。

@@ -1,7 +1,7 @@
 # 测试结果审计（2026-12-14）
 
 审计对象：`main` / `v0.2` 的测试文档、`RESULT.md`、`VERIFY_*`、README/TOOLS/PERF。
-最新基线：v0.2.9；本轮新增/重跑测试均在本版本完成。
+最新基线：v0.2.10；本轮新增/重跑测试均在本版本完成。
 
 ## 1. 非最新版本下进行的测试项目
 
@@ -15,7 +15,7 @@
 | AXI/DTCM 共享栈与跳板 / 静态变量 TCM | `examples/bench/h750_stack/RESULT.md` | v0.2.1–v0.2.2 | **已重跑并新增 -StaticTcm** |
 | 帧缓存、Yield 删除链表、480 PLL 等实验记录 | `docs/PERF.md` | v0.2.0–v0.2.2 | 历史实验，未重跑 |
 | 占用表（.text/.bss） | `examples/bench/footprint`、README | v0.2.4 | **已发现旧表口径不公平，新增同负载最小固件重测** |
-| 旧版验证记录 | `VERIFY_v0.2.1/2/4/5/6/7/8` | 各自版本 | 历史归档，保留；当前见 VERIFY_v0.2.9 |
+| 旧版验证记录 | `VERIFY_v0.2.1/2/4/5/6/7/8` | 各自版本 | 历史归档，保留；当前见 VERIFY_v0.2.10 |
 
 ## 2. 结果可能有误的测试
 
@@ -74,10 +74,10 @@ worker 私有栈 high-water（`uxTaskGetStackHighWaterMark` 的剩余 words）�
 ### 2.4 其他口径/版本问题
 
 - `h750_stack` 旧表为 v0.2.1/2 数据（跳板 2043/822、1836/821），已重跑；
-  新数据为 AXI 1828/750、DTCM 1629/751，另有 91 cycles 维护成本；
-  旧表与新表相差约 5–10%，属于 Cache/代码布局和单次采样波动。
+  v0.2.10 数据为 AXI 跳板 1956/770、DTCM 1721/776，另有 91 cycles 维护成本；
+  差异主要来自 AsyncFast TCB 进栈后的帧增大与代码布局。
 - `h750_stack` 旧表把 `maintain` 与等待路径分列，阅读时需把 AXI Cache 开的总成本
-  750+91=841 与 DTCM 751 比较；新 RESULT 已明确写出。
+  770+91=861 与 DTCM 776 比较；新 RESULT 已明确写出。
 - RAM 交替模式的 `maxalloc` 曾读取旧结果字段（显示 317 B），原因是 ALT 分支漏写
   `heap_allocs/heap_max_alloc`；已修复为 112 B（S=64）并记录在 `docs/RAM_REPORT.md`。
 - 旧版 `README`/`RESULT` 中还有 v0.2.2 的 N-Yield/480/定时器数据，现已在文档中
@@ -102,33 +102,34 @@ worker 私有栈 high-water（`uxTaskGetStackHighWaterMark` 的剩余 words）�
 
 ### 代码/向量搬到 ITCM
 
-`h750_stack -CodeItcm`：`.text/.isr_vector` 放 ITCM（约 5.2 KiB/64 KiB），VTOR=0。
-Cache 关：Yield 235→136、帧 413→316、跳板 1844→1198；
-ITCM+DTCM 栈/静态后 74/127/727，Cache 开/关相同。详见 `h750_stack/RESULT.md`。
+`h750_stack -CodeItcm`：`.text/.isr_vector` 放 ITCM（约 5.3 KiB/64 KiB），VTOR=0。
+Cache 关：Yield 225→147、帧 415→316、跳板 1956→1243；
+ITCM+DTCM 栈/静态后 74/127/746，Cache 开/关基本一致。详见 `h750_stack/RESULT.md`。
 
 ### 静态变量/heap 搬到 DTCM
 
 `h750_stack -Stack dtcm -StaticTcm`：代码/向量/结果 AXI，`.data/.bss`（含 64KiB heap）
-DTCM；Cache 关时 Async 入口+出口 316→239（−24.4%），跳板 1643→1340（−18.4%），
-Yield 225→169（−24.9%）；Cache 开时与 DTCM-stack/AXI-static 基本一致。
+DTCM；Cache 关时 Async 入口+出口 337→269（−20.2%），跳板 1721→1470（−14.6%），
+Yield 198→171（−13.6%）；Cache 开时与 DTCM-stack/AXI-static 基本一致。
 
 ## 3. 本轮在最新代码上已重跑的项目
 
 | 测试 | 结果 |
 | --- | --- |
-| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.9） |
+| host / GCC 5×7 / Zig 5×6 / QEMU lib / QEMU time | 全部 PASS（见 VERIFY_v0.2.10） |
 | H750 Async 64 MHz 标准项（干净 Flash） | Yield 187/61；2ms 129368/128512；组合 67914/65464 |
 | H750 AXI/DTCM 共享栈与跳板 | 已更新 RESULT（见 `examples/bench/h750_stack/RESULT.md`） |
-| H750 RAM Async/Fast 持久模式 n4 | heap 896/288 B，stack 160 B |
+| H750 RAM Async/Fast 持久模式 n4 | Async heap 896/stack160；Fast heap 128/288、stack 192（TCB 已进栈） |
 | **H750 RAM Async/AsyncFast 同时挂起+交替退出** | 新增，全部 mismatch=0（见 §4） |
 | Flash 简单运行 | PASS；最后保留测试镜像，不操作选项字节 |
+| **AsyncFast TCB 进栈（v0.2.10）** | 链式/交替/RAM/TCM/ITCM 重跑；全部 mismatch=0（见 §4.0） |
 
 ## 4. 新增交替与 TCM 分析
 
 - 同时挂起 + 交替退出：见 `docs/RAM_REPORT.md` §4.3；2N 任务全部同时挂起，
-  `peak = B + N*(136+S) + N*40`，每轮后 current 回到 B、stack_base 恢复、
-  stack 高水位两轮相同；N=1/2/4/8、size=16/64/256、depth=4 全部 mismatch=0。
+  `peak = B + N*(136+S)`（v0.2.10：Fast TCB 在栈，不再加 N*40），每轮后 current 回到 B、
+  stack_base 恢复、stack 高水位两轮相同；N=1/2/4/8、size=16/64/256、depth=4 全部 mismatch=0。
 - TCM/ITCM 结果分析：见 `examples/bench/h750_stack/RESULT.md`：
-  Cache 关时 DTCM 栈比 AXI 栈快约 4–23.5%；Cache 开后两者接近；AXI+D-Cache 跳板需
-  91 cycles 维护，DTCM/ITCM 为 0；AXI 跳板总成本 846 vs DTCM 757 cycles；
-  ITCM 代码 + DTCM 数据/栈时为 74/127/727 cycles，Cache 开/关相同。
+  Cache 关时 DTCM 栈比 AXI 栈快约 12–19%；Cache 开后两者接近；AXI+D-Cache 跳板需
+  91 cycles 维护，DTCM/ITCM 为 0；AXI 跳板总成本 861 vs DTCM 776 cycles；
+  ITCM 代码 + DTCM 数据/栈时为 74/127/746 cycles，Cache 开/关基本一致。

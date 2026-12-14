@@ -235,6 +235,7 @@ AsyncStatus Async_TaskCreate(AsyncTaskFn fn)
     tcb->next = tcb->prev = tcb;
     tcb->fn = fn;
     tcb->heap = 1;
+    tcb->stack = 0;
     tcb->frame = 0;
     tcb->fast = NULL;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
@@ -255,6 +256,7 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
     tcb->next = tcb->prev = tcb;
     tcb->fn = fn;
     tcb->heap = 0;
+    tcb->stack = 0;
     tcb->frame = 0;
     tcb->fast = NULL;
     tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncTaskStartup | 1u);
@@ -277,6 +279,11 @@ static void AsyncScheduler_TaskExit(void)
     Async_DebugHook(2, (uint32_t)(uintptr_t)next, 0);
     AsyncContext_SwitchTo(next);
 }
+void AsyncScheduler_ExitCurrentFastTask(void)
+{
+    AsyncScheduler_TaskExit();
+}
+
 void AsyncScheduler_YieldCurrent(void)
 {
     AsyncTcb *self = async_kernel.running;

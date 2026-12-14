@@ -6,9 +6,9 @@
 > **协作式调度 + Async 自动按需堆帧 + AsyncFast 共享栈 LIFO + 挂起点强制内联**。
 > 面向单核 Cortex-M（Thumb-1/Thumb-2），任务切换/同步不使用关中断与硬件原子指令。
 
-**项目状态：相对稳定版本 v0.2.9（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
+**项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
-`main` 保留 v1，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
+`v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
 | --- | --- |
@@ -30,6 +30,8 @@
   退出时把帧拷回原栈位置、释放并恢复 FP/SP。多个挂起的 `Async` 各持有自己的堆帧，
   不需要任务私有固定栈，减少过大/过小分配；
 - **AsyncFast = 共享栈、不迁移**：入口记录共享栈位置并下移栈边界；挂起时帧留在共享栈；
+  TCB 也在首次进入时迁移到任务帧内（`ASYNC_FAST_TCB_IN_STACK=1` 默认，目标 32 B/任务），
+  旧堆 TCB 释放；创建瞬间仍有一个临时堆 TCB；
   进入/退出顺序要求 **后进入先返回**；内部挂起、执行、阻塞可交错，只在退出时检查 `fast_top`，不再暂缓外层 fast 运行；退出检查防止外层提前返回覆盖内层。
 - **无中断禁用/无硬件原子**：中断侧只置软件标志/推无锁唤醒环；链表、定时器、运行队列
   都在任务上下文操作；
@@ -40,10 +42,10 @@
 
 | 操作 | 堆分配 | 栈拷贝 | 说明 |
 | --- | --- | --- | --- |
-| 任务创建（堆 TCB） | TCB（小） | 无 | 不再分配固定任务栈 |
+| 任务创建 | Async：TCB（小）；AsyncFast：临时 TCB | 无 | 不再分配固定任务栈；AsyncFast TCB 首次进入后迁到栈 |
 | `Async` 函数入口 | malloc 实际帧大小 | 一次精确拷贝 | 嵌套 async 函数也各自迁移自己的帧 |
 | `Async` 函数退出 | free | 一次精确拷回 | 恢复到入口原栈位置 |
-| `AsyncFast` 入口/退出 | 无 | 无 | 共享栈，要求 LIFO |
+| `AsyncFast` 入口/退出 | 首次进入释放临时 TCB；之后无 | 无 | 共享栈，要求 LIFO；TCB 32 B 在栈帧内 |
 | 任务切换/Yield | 无 | 无 | 保存/恢复 FP、PC、SP，O(1) |
 | 等待挂起/Notify 唤醒 | 无 | 无 | 链表 O(1)；ISR 推唤醒环 |
 | 延时/组合等待 | 无 | 无 | 无序表 O(1) 插入 + 按需归并排序 |
@@ -179,7 +181,7 @@ FreeRTOS 5488 B。详见 `examples/bench/footprint/README.md` 与 `docs/RAM_REPO
 
 ### 6.2 真机 DWT 实测（STM32H750，HSI 64 MHz，DWT CYCCNT）
 
-**Async v0.2**（`examples/bench/h750`；以下均为 v0.2.9 数据；timer 独立固件数据见 §6.6）：
+**Async v0.2**（`examples/bench/h750`；以下 Async 数据沿用 v0.2.9（v0.2.10 未改 Async 路径）；timer 独立固件数据见 §6.6）：
 
 | 项目 | Cache 关 | Cache 开 |
 | --- | --- | --- |
@@ -202,7 +204,7 @@ FreeRTOS 5488 B。详见 `examples/bench/footprint/README.md` 与 `docs/RAM_REPO
 | `vTaskDelay(2ms)` | 127933 cycles（1999 µs） | 127960 cycles（1999.5 µs） |
 | 组合等待（1 ms 通知 + 10 ms 超时） | 63176 cycles（987.2 µs） | 63607 cycles（993.9 µs） |
 
-### 6.3 480 MHz 测试（v0.2.9 数据，HSI PLL 480 MHz）
+### 6.3 480 MHz 测试（v0.2.10 数据，HSI PLL 480 MHz）
 
 | 项目 | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
@@ -214,7 +216,7 @@ FreeRTOS 5488 B。详见 `examples/bench/footprint/README.md` 与 `docs/RAM_REPO
 Async 2ms 抖动 min/max：962118/962244（Cache 关）、960516/960572（Cache 开）。
 480 MHz 各项目耗时（µs）与 64 MHz 接近，说明延迟主要由 1ms tick 语义而非 CPU 频率决定。
 
-### 6.4 2~10 任务同时 Yield（v0.2.9 数据，每切换平均周期）
+### 6.4 2~10 任务同时 Yield（v0.2.10 数据，每切换平均周期）
 
 | n | Async Cache 关/开 | FreeRTOS Cache 关/开 |
 | --- | --- | --- |
@@ -235,14 +237,14 @@ FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYI
 
 | 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 235 / 69 | 413 / 129 | 1844 / 755 | 0 / 91 |
-| ITCM 代码 + AXI 栈/静态 | 136 / 71 | 316 / 131 | 1198 / 731 | 0 / 92 |
-| ITCM 代码 + DTCM 栈（静态 AXI） | 148 / 74 | 213 / 127 | 1001 / 733 | 0 / 0 |
-| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 74 | 127 / 127 | 727 / 727 | 0 / 0 |
+| AXI 代码 + AXI 栈/静态 | 225 / 69 | 415 / 144 | 1956 / 770 | 0 / 91 |
+| ITCM 代码 + AXI 栈/静态 | 147 / 70 | 316 / 131 | 1243 / 744 | 0 / 92 |
+| ITCM 代码 + DTCM 栈（静态 AXI） | 112 / 73 | 213 / 127 | 1012 / 750 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 73 | 127 / 127 | 746 / 746 | 0 / 0 |
 
-代码/向量放 ITCM 后 Cache 关收益最大；全部 TCM（ITCM 代码 + DTCM 数据/栈）时 Cache 开/关相同。
-DTCM 栈单独测试：Cache 关 225/316/1643，Cache 开 72/127/757；静态变量/heap 也搬 DTCM 后
-Cache 关 169/239/1340。详见 `examples/bench/h750_stack/RESULT.md`。
+代码/向量放 ITCM 后 Cache 关收益最大；全部 TCM（ITCM 代码 + DTCM 数据/栈）时 Cache 开/关基本一致。
+DTCM 栈单独测试：Cache 关 198/337/1721，Cache 开 72/141/776；静态变量/heap 也搬 DTCM 后
+Cache 关 171/269/1470。详见 `examples/bench/h750_stack/RESULT.md`（AsyncFast TCB 在栈上）。
 
 ### 6.6 新旧软件定时器队列（独立固件，32 节点，8 轮平均）
 
@@ -284,13 +286,14 @@ Cache 开对旧/新队列都更快；旧集成基准中的异常已由独立固�
    建议把真正需要挂起的逻辑集中在任务函数的一层 async 中；
 3. `AsyncFast` 要求进入/退出顺序 **后进先出**：内层 fast 未退出时外层 fast 可以运行/挂起/阻塞，但不能返回；
    等待关系必须保证内层最终能退出，否则会死锁（共享栈模型的固有限制）；系统任务也使用当前 stack_base，
-   不会覆盖挂起的 fast 帧；
+   不会覆盖挂起的 fast 帧；TCB 在栈上后，嵌套 Fast 任务每任务额外占 32 B 栈，需计入栈预算；
+   AsyncFast 必须以任务函数方式运行，不能直接当普通函数调用；
 4. 当前无栈帧溢出/水位检测；`Async` 帧大小由入口时的实际栈用量决定；
 5. 静态任务 API 已变为 `Async_TaskCreateStatic(storage, fn)`，不再接收私有栈；
 6. 无优先级、tickless、信号量等原语；无 CI/静态分析；`legacy/` 待清理；
 7. 旧 `examples/STM32H750VBTX` 仍为 v1 接口；
 8. TCM/ITCM 容量受限（DTCM 128 KiB、ITCM 64 KiB）；把静态变量/heap 放 DTCM 或代码放 ITCM
-   需自行核算栈/数据余量（本测试 `.bss` 约 66 KiB、代码约 5.2 KiB）。
+   需自行核算栈/数据余量（本测试 `.bss` 约 66 KiB、代码约 5.3 KiB）。
 
 ## 9. 开发与测试
 
@@ -311,8 +314,8 @@ powershell -File tests\compile\matrix.ps1          # Zig/clang 仅编译
 调试：`Async_GetDebugInfo()`、`Async_TimeGetStats()`、全局 `async_kernel`、
 弱符号 `Async_DebugHook`；GDB RAM 加载/DWT 流程见 [docs/TOOLS.md](docs/TOOLS.md)。
 
-分支：`v0.2`（相对稳定，v0.2.9）；`v0.1`/`main`（v1 原理实验版本）；
-`refactor/v2.3` 为开发线历史分支；当前稳定线为 `v0.2`/`main`（v0.2.9）。
+分支：`v0.2`/`main` 为当前稳定线（v0.2.10）；`v0.1` 保留 v1 原理实验；
+`refactor/v2.3` 为开发线历史分支。
 
 ## 10. 许可
 

@@ -189,6 +189,7 @@ static volatile uint32_t g_a_loops;
 static volatile uint32_t g_b_loops;
 static volatile uint32_t g_fast_runs;
 static volatile uint32_t g_static_runs;
+static volatile uint32_t g_fast_static_runs;
 static volatile uint32_t g_mig_steps;
 static volatile uint32_t g_notify_hits;
 static volatile uint32_t g_notifier_started;
@@ -234,6 +235,12 @@ AsyncEnd
 AsyncFast(void, task_fast, (void))
 {
     ++g_fast_runs;
+}
+AsyncEnd
+
+AsyncFast(void, task_fast_static, (void))
+{
+    ++g_fast_static_runs;
 }
 AsyncEnd
 
@@ -337,6 +344,7 @@ AsyncEnd
 
 static AsyncSubject *const g_subject_list[1] = {&g_subject};
 static AsyncTcbStorage g_static_storage;
+static AsyncTcbStorage g_fast_static_storage;
 
 
 Async(void, runner, (void))
@@ -390,6 +398,12 @@ Async(void, runner, (void))
     check(Async_TaskCreateStatic(&g_static_storage, task_static) == ASYNC_OK, "create static", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_static_runs == 1, "static TCB ran", g_static_runs);
+
+    /* 6.5) 静态 TCB + AsyncFast：首次进入迁移到栈 TCB，旧静态 TCB 不 free */
+    check(Async_TaskCreateStatic(&g_fast_static_storage, task_fast_static) == ASYNC_OK,
+          "create fast static", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    check(g_fast_static_runs == 1, "fast static TCB ran", g_fast_static_runs);
 
     /* 7) asyncFast 嵌套：inner 存活时 outer 可运行但不能退出 */
     check(Async_TaskCreate(task_fast_outer) == ASYNC_OK, "create fast outer", 1);

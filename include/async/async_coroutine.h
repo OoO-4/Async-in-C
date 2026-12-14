@@ -7,6 +7,8 @@
  *   挂起后堆帧持续存活，多个挂起任务不共享栈帧，适合任意等待。
  * - `asyncFast`：不分配/不迁移栈帧，直接使用共享栈；允许内部挂起/执行/阻塞，
  *   但进入/退出顺序必须满足栈帧 LIFO（后进入先退出），退出时检查。
+ *   默认 `ASYNC_FAST_TCB_IN_STACK=1`：TCB 首次进入时迁移到任务栈帧（32 B/任务），
+ *   释放创建时的临时堆 TCB；仅支持以任务函数方式运行 AsyncFast。
  *
  * 语法保持：
  * @code
@@ -42,7 +44,7 @@ void __Async_CoroutineEnter(AsyncCoroutineScope *scope);
 void __Async_CoroutineExit(AsyncCoroutineScope *scope);
 
 /** @brief 内部：asyncFast 入口/出口（由 asyncFast 宏调用）。 */
-void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope);
+void ____Async_CoroutineEnterFast(AsyncCoroutineScope *scope, AsyncFastTcbStorage *stack_tcb);
 void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope);
 
 /** @brief 兼容旧接口：迁移让出等价于普通 Async_Yield（只能用于任务函数体内）。 */
@@ -56,11 +58,20 @@ void ____Async_CoroutineExitFast(AsyncCoroutineScope *scope);
         AsyncCoroutineScope __async_scope __attribute__((cleanup(__Async_CoroutineExit), unused)); \
         __Async_CoroutineEnter(&__async_scope);
 
+#if ASYNC_FAST_TCB_IN_STACK
+#define AsyncFast(Ret, Name, Params)                                                    \
+    Ret Name Params                                                                     \
+    {                                                                                   \
+        AsyncFastTcbStorage __async_fast_tcb __attribute__((aligned(8), unused));        \
+        AsyncCoroutineScope __async_fast_scope __attribute__((cleanup(____Async_CoroutineExitFast), unused)); \
+        ____Async_CoroutineEnterFast(&__async_fast_scope, &__async_fast_tcb);
+#else
 #define AsyncFast(Ret, Name, Params)                                                    \
     Ret Name Params                                                                     \
     {                                                                                   \
         AsyncCoroutineScope __async_fast_scope __attribute__((cleanup(____Async_CoroutineExitFast), unused)); \
-        ____Async_CoroutineEnterFast(&__async_fast_scope);
+        ____Async_CoroutineEnterFast(&__async_fast_scope, NULL);
+#endif
 
 #define AsyncEnd }
 

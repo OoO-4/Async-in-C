@@ -44,6 +44,11 @@ typedef struct {
     uintptr_t words[12]; /**< 内部存储，容量足够容纳一个 TCB（v2.3 TCB 无私有栈字段） */
 } AsyncTcbStorage;
 
+/** AsyncFast 栈上 TCB 的存储（任务帧内局部对象；容量足以容纳一个 TCB）。 */
+typedef struct {
+    uintptr_t words[8];
+} AsyncFastTcbStorage;
+
 /**
  * 时间基准原始采样（三域，无分支记录）。
  *

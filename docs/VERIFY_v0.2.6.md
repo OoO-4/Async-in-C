@@ -1,6 +1,6 @@
 # v0.2.6 验证记录
 
-> 历史版本测试记录；当前 v0.2.9 数据与结论见 [VERIFY_v0.2.9.md](VERIFY_v0.2.9.md)、[README](../README.md)。
+> 历史版本测试记录；当前 v0.2.10 数据与结论见 [VERIFY_v0.2.10.md](VERIFY_v0.2.10.md)、[README](../README.md)。
 
 日期：2026-12-14
 基线：v0.2.5

@@ -109,6 +109,7 @@ AsyncTcb *AsyncScheduler_Current(void);
 
 void AsyncScheduler_YieldCurrent(void);
 void AsyncScheduler_BlockCurrent(void);
+void AsyncScheduler_ExitCurrentFastTask(void) __attribute__((noreturn));
 void AsyncContext_SwitchTo(AsyncTcb *next) __attribute__((noreturn));
 
 /** 把任务插回运行队列（任务上下文；唤醒/超时使用）。 */

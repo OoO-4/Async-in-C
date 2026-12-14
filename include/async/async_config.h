@@ -31,6 +31,13 @@
 #define ASYNC_PORT_CORTEX_M 1
 #endif
 
+/** AsyncFast 的 TCB 是否随任务帧放在共享栈（1）还是继续由堆分配（0）。
+ *  开启后：任务首次进入 AsyncFast 时把堆 TCB 迁移到该任务栈帧内的 TCB 存储，并释放旧堆 TCB；
+ *  退出时由 cleanup 完成调度器退出，TCB 随栈帧回收。仅支持以任务函数方式运行 AsyncFast。 */
+#ifndef ASYNC_FAST_TCB_IN_STACK
+#define ASYNC_FAST_TCB_IN_STACK 1
+#endif
+
 /* v2.3：async 任务按入口实际栈帧大小自动分配堆帧；asyncFast 使用共享栈。
  * 不再有每任务固定栈大小配置。 */
 

@@ -1,6 +1,6 @@
 # Examples / test samples
 
-本目录放 v0.2.9 的可运行测试样例。除 `h750_flash` 外，真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash）。
+本目录放 v0.2.10 的可运行测试样例。除 `h750_flash` 外，真机样例统一用 **RAM 加载**（ST-LINK + GDB，不写 Flash）。
 
 ## `bench/h750` — Async DWT 基准
 
@@ -22,8 +22,8 @@
 ## `bench/h750_chain` — Async/AsyncFast 同功能链式 A/B
 
 - N 个任务链式创建后全部挂起，再 LIFO 退出；相同 body/depth/guard；仅 `-Fast` 切换帧位置；
-- N=4 size64：Async heap peak 984 B / stack 176 B；AsyncFast heap 312 B / stack 744 B；
-- heap 差 672 B = 4 个任务帧；stack 差 568 B；全部配置 mismatch=0；
+- N=4 size64：Async heap peak 984 B / stack 176 B；AsyncFast heap 192 B / stack 872 B（TCB 也在栈）；
+- AsyncFast heap 只剩 40 B 临时 TCB，帧与 TCB 都在栈；全部配置 mismatch=0；
 - 详见 [examples/bench/h750_chain/README.md](bench/h750_chain/README.md)。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
@@ -77,10 +77,10 @@
 
 | 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 235 / 69 | 413 / 129 | 1844 / 755 | 0 / 91 |
-| ITCM 代码 + AXI 栈/静态 | 136 / 71 | 316 / 131 | 1198 / 731 | 0 / 92 |
-| ITCM 代码 + DTCM 栈 | 148 / 74 | 213 / 127 | 1001 / 733 | 0 / 0 |
-| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 74 | 127 / 127 | 727 / 727 | 0 / 0 |
+| AXI 代码 + AXI 栈/静态 | 225 / 69 | 415 / 144 | 1956 / 770 | 0 / 91 |
+| ITCM 代码 + AXI 栈/静态 | 147 / 70 | 316 / 131 | 1243 / 744 | 0 / 92 |
+| ITCM 代码 + DTCM 栈 | 112 / 73 | 213 / 127 | 1012 / 750 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 73 | 127 / 127 | 746 / 746 | 0 / 0 |
 
 详见 [examples/bench/h750_stack/RESULT.md](bench/h750_stack/RESULT.md)。
 

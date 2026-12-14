@@ -23,6 +23,7 @@ struct AsyncTcb {
     AsyncTaskFn fn;      /**< 任务函数 */
     AsyncCoroutineScope *fast; /**< 非 NULL：该任务当前位于 asyncFast 作用域 */
     uint8_t heap;        /**< 1=堆 TCB（结束需释放） */
+    uint8_t stack;       /**< 1=AsyncFast 栈上 TCB（随任务帧回收，不能 free） */
 };
 
 /** 软件定时器节点（内嵌在 Waitable 中，随等待对象持久化）。 */

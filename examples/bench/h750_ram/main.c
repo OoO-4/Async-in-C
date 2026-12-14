@@ -364,10 +364,13 @@ Async(void, control, (void))
     }
     const uint32_t baseline = g_heap_current;
     const uint32_t stack_before = (uint32_t)async_kernel.stack_base;
-    /* Async worker 帧含 Wait 局部变量/guard：payload=88+TASK_SIZE；Fast 只有 TCB。 */
+    /* Async worker 帧含 Wait 局部变量/guard：payload=88+TASK_SIZE。Fast 任务首次进入时
+     * 把 TCB 迁移到栈帧（旧堆 TCB 释放）；创建瞬间的堆 TCB 峰值 B+40 小于 Async 帧峰值。
+     * 关闭栈上 TCB 时，Fast TCB 常驻堆，峰值再加 N*40。 */
     const uint32_t frame_payload = 88u + (uint32_t)TASK_SIZE;
+    const uint32_t fast_heap_tcb = ASYNC_FAST_TCB_IN_STACK ? 0u : TASK_COUNT * 40u;
     const uint32_t expected_peak =
-        baseline + TASK_COUNT * (40u + frame_payload + 8u) + TASK_COUNT * 40u;
+        baseline + TASK_COUNT * (40u + frame_payload + 8u) + fast_heap_tcb;
     uint32_t mismatch = 0, overall_peak = 0, stack_r1 = 0, stack_r2 = 0;
     uint32_t fast_early = 0, total_ran = 0, local_ok = 0;
     g_f_local_ok = 0;

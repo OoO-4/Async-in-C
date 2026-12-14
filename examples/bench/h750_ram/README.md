@@ -25,19 +25,20 @@ maxalloc 96/144/336/1104 B，stack 112/160/352/1120 B。
 > 注意：本模式是 Async 持久挂起 vs AsyncFast 顺序执行完，功能不同；同功能帧位置 A/B 见
 > `examples/bench/h750_chain`。以下只用来说明 TCB/栈的极端差异。
 
-任务顺序执行、无 heap 迁移帧；N 增加只增加 TCB（每任务 40 B，含 allocator 头），
-共享栈峰值由单任务 depth/size 决定：
+任务顺序执行、无 heap 迁移帧；AsyncFast 的 TCB 也在首次进入时迁移到栈帧
+（`AsyncFastTcbStorage` 32 B/任务），旧堆 TCB 释放；本模式一次只运行一个 worker，
+所以栈水位在旧值上 +32 B。heap peak 仍含创建阶段一次性分配的 N 个临时 TCB（40 B/个）：
 
 | N/配置 | heap current/peak | stack used |
 | --- | --- | --- |
-| N=1 size64 d1 | 128/168 | 160 |
-| N=2 | 128/208 | 160 |
-| N=4 | 128/288 | 160 |
-| N=8 | 136/456 | 160 |
-| N=4 d4 | 128/288 | 400 |
-| N=4 d8 | 128/288 | 720 |
-| N=4 size256 | 128/288 | 352 |
-| N=4 size1024 | 128/288 | 1120 |
+| N=1 size64 d1 | 128/168 | 192 |
+| N=2 | 128/208 | 192 |
+| N=4 | 128/288 | 192 |
+| N=8 | 136/456 | 192 |
+| N=4 d4 | 128/288 | 432 |
+| N=4 d8 | 128/288 | 752 |
+| N=4 size256 | 128/288 | 384 |
+| N=4 size1024 | 128/288 | 1152 |
 
 FreeRTOS 私有栈对比见 [freertos_h750_ram](../freertos_h750_ram/README.md) 与
 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md)。
@@ -50,15 +51,16 @@ FreeRTOS 私有栈对比见 [freertos_h750_ram](../freertos_h750_ram/README.md) 
 A0、F_last、A1、F_last-1… 交替退出；Fast 必须 LIFO。
 
 理论：基线 `B` 为控制任务 heap 占用（实测 N=1 为 184 B，N≥2 为 192 B）；
-Async 每任务 `40(TCB)+88+S+8(frame)`，Fast 每任务 40 B；
-`peak = B + N*(136+S) + N*40`；结束后 `current=B`；2 轮分配次数 `2+6N`。
+Async 每任务 `40(TCB)+88+S+8(frame)`；AsyncFast 每任务帧和 TCB 都在共享栈
+（TCB 32 B），创建瞬间仅一个 40 B 临时堆 TCB；
+`peak = B + N*(136+S)`；结束后 `current=B`；2 轮分配次数 `2+6N`。
 
 | N（S=64） | baseline/结束 | peak / 理论 | stack r1/r2 | mismatch |
 | --- | --- | --- | --- | --- |
-| 1 | 184 / 184 | 424 / 424 | 320 / 320 | 0 |
-| 2 | 192 / 192 | 672 / 672 | 472 / 472 | 0 |
-| 4 | 192 / 192 | 1152 / 1152 | 776 / 776 | 0 |
-| 8 | 192 / 192 | 2112 / 2112 | 1384 / 1384 | 0 |
+| 1 | 184 / 184 | 384 / 384 | 352 / 352 | 0 |
+| 2 | 192 / 192 | 592 / 592 | 536 / 536 | 0 |
+| 4 | 192 / 192 | 992 / 992 | 904 / 904 | 0 |
+| 8 | 192 / 192 | 1792 / 1792 | 1664 / 1664 | 0 |
 
-N=4：size16 peak960/stack536，size256 peak1920/stack1736，depth4 peak1152/stack896；
+N=4：size16 peak800/stack664，size256 peak1760/stack1864，depth4 peak992/stack1024；
 全部 mismatch=0；`stack_base` 前后一致。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md) §4.3。

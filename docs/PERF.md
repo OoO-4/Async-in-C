@@ -1,6 +1,6 @@
 # 性能实验：单线程异步低开销
 
-现行版本：`v0.2.9`。本文件记录 `Async` 自动堆帧、调度、定时器与 TCM/ITCM 的实验；
+现行版本：`v0.2.10`。本文件记录 `Async` 自动堆帧、调度、定时器与 TCM/ITCM 的实验；
 §1–§6 的最早基线为历史实验数据（已标注），当前完整数据见 README、`docs/RAM_REPORT.md`、
 `examples/bench/*/RESULT.md`。字拷贝优化已合入；删除 Yield 链表操作的实验被否决（见 §4）。
 
@@ -125,7 +125,7 @@ PickNext 重新扫描；非队头/fast 情况走通用路径。QEMU 全部通过
 ## 9. 480 MHz
 
 新增 HSI PLL 480 MHz 构建/运行参数：`build.ps1 -Clock480` / `run.ps1 -Clock480`。
-Async 与 FreeRTOS 均完成 480 MHz 测试，v0.2.9 数据见 `docs/VERIFY_v0.2.9.md`。
+Async 与 FreeRTOS 均完成 480 MHz 测试，v0.2.10 说明见 `docs/VERIFY_v0.2.10.md`。
 480 MHz 下 Async 2ms 延时 2004.3/2001.1 µs，抖动 962118–962244 / 960516–960572 cycles；组合等待 1012.9/1003.4 µs。
 
 
@@ -136,3 +136,13 @@ Async 与 FreeRTOS 均完成 480 MHz 测试，v0.2.9 数据见 `docs/VERIFY_v0.2
 - TCM/ITCM：`examples/bench/h750_stack/RESULT.md`；ITCM 代码 + DTCM 数据/栈时 Cache 开关
   对 74/127/727 cycles 无影响；AXI+D-Cache 跳板维护 91 cycles，TCM 0。
 - 旧/新定时器独立对比：`examples/bench/h750_timer/README.md`。
+
+
+## 11. v0.2.10：AsyncFast TCB 进栈
+
+- 任务首次进入 AsyncFast：临时堆 TCB 迁移到任务帧内，旧堆 TCB 释放；退出在 cleanup 中
+  切换到调度器，TCB 随任务帧回收。
+- 同功能链式 A/B（N=4 size64）：Async heap peak 984/stack 176；AsyncFast heap 192/stack 872；
+  AsyncFast 的 TCB（32 B）与帧都在栈，heap 仅瞬时 40 B 临时 TCB。
+- N=1..8：Async heap 352→1816、stack 176；AsyncFast heap 184/192、stack 296→1640。
+- TCM/ITCM 与同时挂起交替数据见 `docs/VERIFY_v0.2.10.md`。
