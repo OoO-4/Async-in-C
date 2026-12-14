@@ -31,6 +31,7 @@
 - 同一函数体 `control(Async)→outer→inner→普通 helper` 分别编译 Async/AsyncFast；
 - S0–S12 采集 SP/FP、stack_base、heap、TCB；覆盖调度器入口、创建、嵌套、普通调用、等待、退出；
 - S8：Async SP=0x2407FFA0 / heap440；Fast SP=0x2407FE78 / heap120；两模式 mismatch=0；
+- 红框=当前 FP 帧；caller 箭头=lr 指向的调用者帧（Async outer→entry8；Fast outer→wrapper）；
 - 详细数据见 [bench/h750_memflow/RESULT.md](bench/h750_memflow/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md)。
 
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比

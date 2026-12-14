@@ -484,3 +484,17 @@ powershell -File tests\compile\matrix.ps1
 - [x] 按 h750_memflow 实测 S0–S12 填入 SP、heap、TCB、调用链；S3 同 S2、S6 同 S5 不重复；
       S10 为挂起前快照；S0–S12 完整地址表仍在 `examples/bench/h750_memflow/RESULT.md`。
 - [x] README/EN/DIAGRAMS 更新读图说明；`python tools/gen_diagrams.py` 重新生成；SVG XML 校验通过。
+
+
+## 2026-12-14 23:50–00:30（按更新示例补红框 FP 与 caller）
+
+- [x] 参考示例已更新：红框=当前活跃帧（FP）；caller=帧内返回地址（lr）指向的调用者帧。
+- [x] 重新拆分帧：Async control 64+entry8；outer 112+entry8；inner 144；TCB 对象 32、heap 块 40。
+      TCB 定义 `struct AsyncTcb` 为 32 B；`AsyncTaskStartup` caller 帧 8 B 随 Async 任务帧拷入 heap。
+- [x] Fast：wrapper 40 B = TCB32 + 保存 r7/lr 8；outer 112；inner 144；helper 40；
+      wrapper 是共享栈新执行流根；outer 的 caller=wrapper。
+- [x] 内存模型图 v3：红框=FP 帧；紫色虚线=caller；caller 箭头逐帧画出；
+      Async control 与 outer 无 caller 关系（独立任务），不再暗示 control→outer。
+- [x] 验证：独立 LR 采样构建 GDB 读 saved LR：control/outer→AsyncTaskStartup、inner→outer、
+      helper→inner；Fast outer→wrapper 由调用点/反汇编确认。采样构建地址整体偏移，正式快照表保持未插桩地址。
+- [x] README/EN/DIAGRAMS/RESULT/README（memflow）同步；SVG/link 校验。

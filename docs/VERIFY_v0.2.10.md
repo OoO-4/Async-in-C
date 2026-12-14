@@ -72,7 +72,10 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 ## 实测内存快照（`h750_memflow`）与回归修复
 
 > 内存模型图已按参考示例的蛇形快照流程重绘（S0→S8 进入/调用，S9→S12 返回/退出；
-> 每列左 Heap、右 Shared Stack），数据取自本节 S0–S12 实测，见 `docs/DIAGRAMS.md`。
+> 每列左 Heap、右 Shared Stack），红框=当前 FP 帧、紫虚线=caller（lr 指向的调用者帧）。
+> 实测 caller：Async control/outer → AsyncTaskStartup（8 B，heap）；inner→outer；helper→inner；
+> Fast outer → AsyncFastTaskStartup wrapper（40 B，TCB32+保存8）；inner→outer；helper→inner。
+> 数据取自本节 S0–S12 实测，见 `docs/DIAGRAMS.md`。
 
 - 同一 `control(Async)→outer→inner→普通 helper` 分别 Async/AsyncFast；S0–S12 实测见
   `examples/bench/h750_memflow/RESULT.md`；

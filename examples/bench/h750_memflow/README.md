@@ -38,6 +38,19 @@ SP/FP、`stack_base`、heap current/peak、当前 TCB，验证：
   helper 栈帧 40 B；heap 仅 control 120 B（S4 临时 TCB 前 peak 160）；
 - 两模式 `mismatch=0`、`local_ok=2`、`CFSR=0`，`stack_base` 前/后 0x2407FFC8。
 
+## caller / FP（红框）与帧拆分
+
+- 红框 = 当前活跃帧（FP 所在帧）；紫虚线 = caller（本帧 lr 指向的调用者帧）。
+- **Async**：`AsyncTaskStartup` 的 8 B caller 帧（`push {r7,lr}`）随任务帧一起拷入 heap：
+  control 帧 64 + entry 8 = 72 payload；outer 帧 112 + entry 8 = 120 payload。
+  control/outer 的 caller 都是 `AsyncTaskStartup`；**control 是独立任务，不是 outer 的 caller**。
+  inner → outer；helper → inner。
+- **AsyncFast**：wrapper 帧 40 B = TCB 32 + 保存 r7/lr 8，是共享栈新执行流的根；
+  outer → wrapper；inner → outer；helper → inner。
+- TCB 对象 32 B；heap TCB 块 40 B（含分配头 8）；wrapper 内 TCB 对象 32 B（不含分配头）。
+- 验证：独立 LR 采样构建中 GDB 读取帧内 saved LR（control/outer → AsyncTaskStartup，
+  inner → outer，helper → inner）；Fast outer 的 saved LR 由 wrapper 调用点确认。
+
 ## 发现并修复
 
 1. **嵌套 fast 层退出提前结束任务**：`____Async_CoroutineExitFast` 对所有 `task->stack`

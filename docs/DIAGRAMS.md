@@ -15,22 +15,39 @@ python tools\gen_diagrams.py
 
 | 颜色/标记 | 区域/对象 |
 | --- | --- |
-| 橙色 | Heap TCB；S4 虚线=临时 TCB |
-| 绿色 | Async 堆帧（outer/inner 等） |
-| 蓝色 | AsyncFast 共享栈帧（outer/inner/wrapper TCB） |
+| 红框 | 当前活跃栈帧（与快照 FP 对应）：S0 main、S1 system、S2–S4 control、S5–S6 outer、S7/S9/S10/S11 inner、S8 helper、S12 control |
+| 橙色 | TCB 块 40（TCB 对象 32 + 分配头 8）；S4 虚线=临时 TCB |
+| 绿色 | Async 堆帧（control/outer/inner 的函数帧，不含 caller entry） |
+| 蓝色 | AsyncFast 共享栈帧（outer/inner；helper 用紫色） |
 | 紫色 | 普通 helper 栈帧；静态 BSS（`async_kernel`、system TCB；无堆时 bootstrap/静态 TCB） |
-| 灰色 | main/start 共享栈帧 |
+| 灰色 | main/start 共享栈帧；`entry` = AsyncTaskStartup 8 B caller 帧 |
+| 琥珀色 | `wrapper` = AsyncFastTaskStartup 帧 40 B（TCB 32 + 保存 r7/lr 8） |
+| 紫色虚线箭头 | caller：本帧保存的返回地址（lr）指向的调用者帧 |
 | 左/右列 | 每列左=Heap，右=Shared Stack |
 
 ## 1. 实测内存快照（Async vs AsyncFast）
 
 ![实测内存快照](images/memory-snapshots.svg)
 
-按参考示例的**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后下排
-S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
-紫=普通 helper/静态 system TCB、灰=main/start。S3 与 S2 相同、S6 与 S5 相同（仅调用前），
+参考示例已更新为：**红框=当前活跃栈帧（与 FP 对应）**；**caller=栈帧中记录的返回地址（lr）指向的调用者帧**。
+本图按此语义和双行蛇形快照流程重绘：上排 S0→S8 为进入/调用，向下到 S9 后下排
+S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前活跃帧（FP）**；
+**紫色虚线箭头=caller（本帧 lr 指向的调用者帧）**；橙=TCB、绿=Async 堆帧、蓝=Fast 栈帧、
+紫=helper/静态、灰=main/start、琥珀=wrapper。S3 与 S2 相同、S6 与 S5 相同（仅调用前），
 图中不重复；S10 为 inner 即将挂起前快照。实际 SP/TCB 地址写在每列底部，完整 S0–S12
 的 SP/FP/sb/heap 表见 `h750_memflow/RESULT.md`。
+
+**新执行流与 caller（实测）**：
+
+- **Async**：control/outer 由 `AsyncTaskStartup` 调用；它的 8 B caller 帧随任务帧一起拷入 heap
+  （control 64+8=72 payload；outer 112+8=120 payload）。**control 是独立任务，不是 outer 的 caller**；
+  inner→outer，helper→inner；outer 的 caller 是入口 entry8。
+- **AsyncFast**：`AsyncFastTaskStartup` 的 wrapper（40 B = TCB 32 + 保存 8）是共享栈新执行流的根；
+  outer→wrapper，inner→outer，helper→inner；wrapper 没有 caller 帧。
+- 因此红框（FP）与 caller 箭头在两种模式下的落点不同：Async 的 caller 帧在 heap；Fast 的
+  caller 帧（wrapper）在共享栈。
+- 列方向：Heap 按分配顺序低→高；Stack 按栈增长方向高→低。caller 箭头落在保存 lr 的帧上，
+  所以 heap 中的箭头可能向上或向下（取决于 caller 帧与当前帧的分配位置）。
 
 固定场景：`control` 为 `Async`；`outer`、`inner` 是同一任务内的嵌套协程调用；`normal_helper`
 是普通 C 函数；`inner` 在 helper 返回后 `Async_Yield()` 一次，`control` 等待 `outer` 结束。
@@ -41,28 +58,34 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=As
 | --- | --- | --- | --- | --- | --- |
 | S0 | main 启动前 | 0x2407FFE8 | 未建立 | 0 B | 尚未创建任务 |
 | S1 | system 首次 LoopHook | 0x2407FFC4 | 0x2407FFC8 | 40 B | 仅 control TCB；system TCB 在静态 BSS |
-| S2 | control 入口 | 0x2407FFC8 | 0x2407FFC8 | 120 B | control TCB 40 + 帧 72（块 80） |
-| S4 | 创建 outer 后 | 0x2407FFC8 | 0x2407FFC8 | 160 B | +outer TCB 40；outer 尚未运行 |
+| S2 | control 入口 | 0x2407FFC8 | 0x2407FFC8 | 120 B | TCB块40 + 帧块80（control 64 + entry8 + 头8） |
+| S4 | 创建 outer 后 | 0x2407FFC8 | 0x2407FFC8 | 160 B | +outer TCB 块 40；outer 尚未运行 |
 | S5 | outer 入口 | Async 0x2407FFC8 / Fast 0x2407FF30 | Async 0x2407FFC8 / Fast 0x2407FF30 | Async 288 / Fast 120 | Async 帧入 heap；Fast 入口 wrapper TCB 在栈 |
 
 ### 1.2 Async（帧/TCB 在 heap）
 
-- control：TCB 40 B（0x24000E30）+ 帧 72 B（块 80，0x24000E58）→ 基线 120 B；
-- outer：TCB 40 B（0x24000EA8）+ 帧 120 B（块 128，FP=0x24000ED0）；
-- inner：帧 144 B（块 152，FP=0x24000F50），**直接嵌套调用，不新建 TCB**；
+- control：TCB 块 40 B（对象 32 + 头 8，对象 0x24000E30）+ 帧块 80 B（control 64 +
+  **AsyncTaskStartup entry 8** + 头 8，FP=0x24000E58）→ 基线 120 B；
+- outer：TCB 块 40 B（0x24000EA8）+ 帧块 128 B（outer 112 + **entry 8** + 头 8，FP=0x24000ED0）；
+- inner：帧块 152 B（inner 144 + 头 8，FP=0x24000F50），**直接嵌套调用，不新建 TCB**；
 - `normal_helper`：普通 C 帧 **40 B**（0x2407FFA0..0x2407FFC8），在共享栈上，不迁移/不分配；
 - 峰值 heap 440 B = 120 + 168 + 152；堆块地址范围约 0x24000E28..0x24000FE0；
 - 运行期共享栈只被 helper 临时使用 40 B；control/outer/inner 的 SP 都是 `stack_base`；
+- caller：control/outer → `AsyncTaskStartup`（entry 8 B，拷贝在各自 heap 块的末尾）；
+  inner → outer；helper → inner；**control 与 outer 是两个独立任务，control 不是 outer 的 caller**；
 - S12 退出后 heap 回到 120 B；`stack_base` 前/后一致。
 
 ### 1.3 AsyncFast（帧 + TCB 在共享栈）
 
-- control（Async）基线仍 120 B；control TCB 0x24000F00；
-- S4 创建 outer 时 heap 临时 TCB 40 B（0x24000F78），heap 160 B；
-- S5 outer 入口 wrapper 把 TCB 迁到入口栈帧 `0x2407FFA0`（32 B）并释放临时 TCB→ heap 120 B；
-  `SP` 从 `0x2407FFC8` 降到 `0x2407FF30`（152 B = wrapper/TCB 约 40 + outer 帧 112）；
+- control（Async）基线仍 120 B；control TCB 0x24000F00；control 的 caller 是 heap 中的
+  `AsyncTaskStartup` entry 8 B；
+- S4 创建 outer 时 heap 临时 TCB 块 40 B（0x24000F78），heap 160 B；
+- S5 outer 入口 wrapper 把 TCB 迁到入口栈帧 `0x2407FFA0` 并释放临时 TCB→ heap 120 B；
+  wrapper 帧 40 B = TCB 32 + 保存 r7/lr 8；`SP` 从 `0x2407FFC8` 降到 `0x2407FF30`
+  （152 B = wrapper 40 + outer 函数帧 112）；outer 的 caller 就是 wrapper（新执行流根）；
 - S7 inner 入口：`SP` 0x2407FF30→0x2407FEA0（inner 帧 144 B）；heap 仍 120 B；TCB 仍 0x2407FFA0；
-- S8 helper：`SP` 0x2407FEA0→0x2407FE78（40 B）；返回后回 0x2407FEA0；
+  inner 的 caller 是 outer；
+- S8 helper：`SP` 0x2407FEA0→0x2407FE78（40 B）；返回后回 0x2407FEA0；helper 的 caller 是 inner；
 - S10 wait：outer/inner 帧留在栈上；S12 outer 退出后 SP 回到 0x2407FFC8、heap 120 B、
   TCB 回 heap control 0x24000F00。
 
@@ -84,6 +107,8 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=As
 ## 2. 任务模型时间轴（创建 / 调度 / 等待）
 
 ![任务模型时间轴](images/task-timeline.svg)
+
+> 任务时间轴按“聚合帧块”（含 caller entry）显示，用于看创建/调度/等待；红框 FP 与逐帧 caller 箭头见上面的内存模型图。
 
 - 每个时间点列出：运行者、活跃调用链、heap 用量、栈帧（位置与地址）；
 - **S4 创建**：outer 进入 READY；Async 此时只多了 TCB，Fast 多了临时 TCB；

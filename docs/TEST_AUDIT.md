@@ -131,6 +131,8 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 - AsyncFast：S5 heap120（临时 TCB 释放）、S8 helper（SP=0x2407FE78）、S12 heap120/SP=stack_base；
 - 两模式 mismatch=0、CFSR=0；同一函数体直接嵌套调用（非新任务），TCB 共用 outer。
 - 数据见 `examples/bench/h750_memflow/RESULT.md`，图解见 `docs/DIAGRAMS.md`。
+- caller/FP：红框=当前活跃帧（FP）；caller=保存的 lr 指向的帧。实测 Async control/outer→AsyncTaskStartup（8B，heap）；
+  inner→outer；helper→inner；Fast outer→AsyncFastTaskStartup wrapper（40B，TCB32+保存8）；inner→outer；helper→inner。
 
 ## 3. 本轮在最新代码上已重跑的项目
 

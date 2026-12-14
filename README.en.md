@@ -66,19 +66,34 @@ body compiled as Async and AsyncFast; `inner` calls `Async_Yield()` after the he
 capture SP/FP, `stack_base`, heap current/peak and TCB. N=1, size64; measured `mismatch=0`,
 `CFSR=0`.
 
-The figure is redrawn in the reference sample's two-row snake snapshot flow: the top row
+The updated reference defines: **red = current active frame (corresponding to FP)** and
+**caller = the frame that the return address (lr) recorded in the frame points to**. The figure
+is redrawn with this semantics and the reference sample's two-row snake snapshot flow: the top row
 (S0→S8) is entry/call, then down to S9, and the bottom row (S9→S12) is return/exit. Each
-column has Heap on the left and Shared Stack on the right. Orange=TCB, green=Async heap frame,
-blue=Fast stack frame, purple=ordinary helper/static system TCB, gray=main/start. S3 is the
-same as S2 and S6 as S5 (only before the call), so they are not repeated; S10 is the snapshot
-just before inner suspends.
+column has Heap on the left and Shared Stack on the right. **Red = current active frame (FP)**;
+**purple dashed arrow = caller (the frame the current frame's saved LR points to)**.
+Orange=TCB, green=Async heap frame, blue=Fast stack frame, purple=ordinary helper/static
+system TCB, gray=main/start. S3 is the same as S2 and S6 as S5 (only before the call), so they
+are not repeated; S10 is the snapshot just before inner suspends.
+
+Measured caller relations:
+- **Async**: control/outer are called by `AsyncTaskStartup`; its **8 B caller frame** is copied
+  into the heap together with the task frame (control 64+8=72 payload; outer 112+8=120 payload).
+  **control is a separate task and is not outer's caller**; inner's caller is outer, and helper's
+  caller is inner.
+- **AsyncFast**: the `AsyncFastTaskStartup` wrapper (40 B = TCB 32 + saved r7/lr 8) is the root
+  of the new shared-stack flow; outer's caller is the wrapper, inner→outer, helper→inner.
+- Thus Async's caller frame lives in the heap while Fast's caller frame (wrapper) lives on the
+  shared stack; red frames and dashed arrows follow the measured FP/saved LR. Heap columns are
+  ordered low→high and stack columns high→low; a caller arrow lands on the frame holding the
+  saved LR (it may point up or down in the heap, depending on allocation order).
 
 | Item | Async | AsyncFast |
 | --- | --- | --- |
-| control baseline | TCB 40 + frame 72 (block 80) = 120 B | same (control is Async) |
-| outer | heap TCB 40 + frame 120 (block 128) | entry-wrapper stack TCB 32 B + stack frame 112 B; S4 temp heap TCB 40 → released at S5 |
-| inner (nested direct call, not a new task) | heap frame 144 (block 152); no new TCB | stack frame 144 B; same TCB at 0x2407FFA0 |
-| ordinary helper | shared stack 40 B, no migration/allocation | shared stack 40 B, no migration/allocation |
+| control baseline | TCB block 40 + frame block 80 (control 64 + entry8 + header8) = 120 B | same (control is Async) |
+| outer | TCB block 40 + frame block 128 (outer 112 + entry8 + header8) | wrapper 40 (TCB32+saved8) + outer stack frame 112; S4 temp TCB block 40 → released at S5 |
+| inner (nested direct call, not a new task) | heap frame 144 (block 152); caller=outer; no new TCB | stack frame 144 B; caller=outer; same TCB at 0x2407FFA0 |
+| ordinary helper | shared stack 40 B, no migration/allocation; caller=inner | shared stack 40 B, no migration/allocation; caller=inner |
 | heap peak | 440 B (120+168+152) | 120 B (peak 160 only for the S4 temp TCB) |
 | stack at S8 | 56 B start + 40 B helper | 56 + wrapper/TCB 40 + outer 112 + inner 144 + helper 40 |
 | after exit | heap 120 B; SP=stack_base | heap 120 B; SP=stack_base; frames/TCB reclaimed |

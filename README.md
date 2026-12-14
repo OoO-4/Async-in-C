@@ -62,17 +62,29 @@
 Async / AsyncFast；`inner` 在 helper 返回后 `Async_Yield()` 一次；S0–S12 采集 SP/FP、
 stack_base、heap current/peak、TCB。N=1、size64；实测 `mismatch=0`、`CFSR=0`。
 
-图采用参考示例的**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后，下排
-S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
+参考示例已更新为：**红框=当前活跃栈帧（与 FP 对应）**，**caller=栈帧中记录的返回地址（lr）指向的调用者帧**。
+图按此语义和**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后，下排
+S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；**红框=当前活跃帧（FP）**；
+**紫色虚线箭头=caller（本帧 lr 指向的调用者帧）**；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
 紫=普通 helper/静态 system TCB、灰=main/start。S3 同 S2、S6 同 S5（仅调用前）未重复画；
 S10 是 inner 即将挂起前的快照。
 
+新的执行流/caller 关系（实测）：
+- **Async**：control/outer 由 `AsyncTaskStartup` 调用，其 **8 B caller 帧**随任务帧一起拷入 heap
+  （control 64+8=72 payload；outer 112+8=120 payload）；**control 是独立任务，不是 outer 的 caller**；
+  inner 的 caller 是 outer，helper 的 caller 是 inner。
+- **AsyncFast**：`AsyncFastTaskStartup` 的 wrapper 帧（40 B = TCB 32 + 保存 r7/lr 8）是共享栈新
+  执行流的根；outer 的 caller 就是 wrapper；inner→outer；helper→inner。
+- 因此 Async 的 caller 帧在 heap，Fast 的 caller 帧（wrapper）在共享栈；红框与虚线箭头均按实测
+  FP/saved LR 绘制。图中 Heap 列按低→高、Stack 列按高→低排列，caller 箭头落在保存 lr 的帧上
+  （在 heap 中可能向上或向下，取决于分配位置）。
+
 | 项 | Async | AsyncFast |
 | --- | --- | --- |
-| control 基线 | TCB 40 + 帧 72（块 80）= 120 B | 同左（control 仍是 Async） |
-| outer | heap TCB 40 + 帧 120（块 128） | 入口 wrapper 栈 TCB 32 B + 栈帧 112 B；S4 临时 heap TCB 40 → S5 释放 |
-| inner（嵌套直接调用，非新任务） | heap 帧 144（块 152）；无新 TCB | 栈帧 144 B；TCB 仍为 outer 的 0x2407FFA0 |
-| 普通 helper | 共享栈 40 B，不迁移/不分配 | 共享栈 40 B，不迁移/不分配 |
+| control 基线 | TCB 块 40 + 帧块 80（control 64 + entry8 + 头8）= 120 B | 同左（control 仍是 Async） |
+| outer | TCB 块 40 + 帧块 128（outer 112 + entry8 + 头8） | wrapper 40（TCB32+保存8）+ outer 栈帧 112；S4 临时 TCB 块 40 → S5 释放 |
+| inner（嵌套直接调用，非新任务） | heap 帧 144（块 152）；caller=outer；无新 TCB | 栈帧 144 B；caller=outer；TCB 仍为 outer 的 0x2407FFA0 |
+| 普通 helper | 共享栈 40 B，不迁移/不分配；caller=inner | 共享栈 40 B，不迁移/不分配；caller=inner |
 | 峰值 heap | 440 B（120+168+152） | 120 B（峰值 160 仅 S4 临时 TCB） |
 | 栈水位（S8） | 56 B 启动 + 40 B helper | 56 + wrapper/TCB 40 + outer 112 + inner 144 + helper 40 |
 | 退出后 | heap 120 B；SP=stack_base | heap 120 B；SP=stack_base；栈帧/TCB 回收 |

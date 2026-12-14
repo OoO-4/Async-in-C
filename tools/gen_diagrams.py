@@ -50,6 +50,8 @@ class Svg:
             f'<path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/></marker>'
             f'<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
             f'<path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/></marker>'
+            f'<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/></marker>'
             f'<style>text{{font-family:{FONT};fill:{INK}}} .mono{{font-family:{MONO}}} .small{{font-size:12px;fill:{MUTED}}}</style>'
             f'</defs>'
         )
@@ -124,154 +126,145 @@ class Svg:
 
 
 def memory_snapshots():
-    """Reference-inspired snake of frame/TCB snapshots, driven by h750_memflow data."""
-    s = Svg(1820, 1600, "内存模型说明：实测 S0–S12 帧/TCB 快照（Async vs AsyncFast）",
-            "参考示例图的双行蛇形快照流程重绘；上排=进入/调用→，下排=返回/退出←；数据来自 h750_memflow（H750 实测 N=1 size64）；每列左=Heap、右=Shared Stack")
-    s.text(30, 82, "橙=TCB　绿=Async 帧（heap）　蓝=Fast 栈帧　紫=普通 helper / 静态 system TCB　灰=main/start　虚线=临时 TCB（S4）；未按比例",
-           size=10.5, fill=MUTED)
+    """Reference-style snake of frame/TCB snapshots: red=active FP frame, dashed arrow=caller (lr target)."""
+    s = Svg(1820, 1600, "内存模型说明：新执行流的 caller 与 FP 快照（Async vs AsyncFast 实测）",
+            "按参考示例的蛇形快照重绘；上排进入/调用→，下排返回/退出←；红=当前活跃帧(FP)；紫虚线箭头=caller（本帧 lr 指向的调用者帧）；数据来自 h750_memflow 实测")
+    s.text(30, 82, "红框=当前活跃帧(FP)；橙=TCB 块(对象32+头8)　绿=Async 堆帧　蓝=Fast 栈帧　紫=helper/静态　灰=main/start；紫虚线箭头=caller（lr 指向的调用者帧）；entry=AsyncTaskStartup 8B；wrapper=AsyncFastTaskStartup(TCB32+保存8)；Heap 低→高、Stack 高→低；未按比例",
+           size=9.8, fill=MUTED)
 
     colw, step, x0 = 232, 256, 30
     col_y_top, col_y_bot, col_h = 206, 502, 224
 
-    def blk_fill(kind):
-        return {
-            "tcb": (TCB_BG, TCB_BD, None),
-            "temp": (TCB_BG, TCB_BD, "4 2"),
-            "af": (AFRAME_BG, AFRAME_BD, None),
-            "ff": (FFRAME_BG, FFRAME_BD, None),
-            "helper": ("#e0e7ff", "#4f46e5", None),
-            "main": ("#e2e8f0", "#94a3b8", None),
-            "sys": ("#ede9fe", "#7c3aed", None),
-        }[kind]
+    H = {
+        "ctl_tcb": 15, "outer_tcb": 15, "temp_tcb": 15,
+        "ctl": 17, "entry_ctl": 10, "outer": 19, "entry_outer": 10,
+        "inner": 22, "helper": 16, "main": 16, "system": 11, "wrapper": 18,
+    }
+    LABEL = {
+        "ctl_tcb": "ctl TCB 40", "outer_tcb": "outer TCB 40", "temp_tcb": "temp TCB 40",
+        "ctl": "ctl 64", "entry_ctl": "entry 8", "outer": "outer 112",
+        "entry_outer": "entry 8", "inner": "inner 144", "helper": "helper 40",
+        "main": "main/start 56", "system": "system 4", "wrapper": "wrapper+TCB 40",
+    }
+    KIND = {
+        "ctl_tcb": "tcb", "outer_tcb": "tcb", "temp_tcb": "temp",
+        "ctl": "af", "entry_ctl": "entry", "outer": "af", "entry_outer": "entry",
+        "inner": "af", "helper": "helper", "main": "main", "system": "sys", "wrapper": "wrap",
+    }
+    STYLE = {
+        "tcb": (TCB_BG, TCB_BD, None),
+        "temp": (TCB_BG, TCB_BD, "4 2"),
+        "wrap": ("#fde68a", "#d97706", None),
+        "entry": ("#e2e8f0", "#64748b", None),
+        "af": (AFRAME_BG, AFRAME_BD, None),
+        "ff": (FFRAME_BG, FFRAME_BD, None),
+        "helper": ("#e0e7ff", "#4f46e5", None),
+        "main": ("#e2e8f0", "#94a3b8", None),
+        "sys": ("#ede9fe", "#7c3aed", None),
+        "red": ("#f8cecc", "#b85450", None),
+    }
 
-    def column(x, y, title, heap_blocks, stack_blocks, foot, dash_border=None):
-        s.rect(x, y, colw, col_h, fill="#ffffff", stroke="#94a3b8", rx=8)
-        s.text(x + 10, y + 18, title, size=11.8, weight="700")
-        s.text(x + 8, y + 36, "Heap", size=9.5, weight="700", fill="#9a3412")
-        s.text(x + 118, y + 36, "Stack", size=9.5, weight="700", fill="#1e40af")
-        s.rect(x + 6, y + 40, 104, 1, fill="#e2e8f0", stroke="none", rx=0)
-        s.rect(x + 118, y + 40, 104, 1, fill="#e2e8f0", stroke="none", rx=0)
-        by = y + 46
-        for label, kind in heap_blocks:
-            fill, stroke, dash = blk_fill(kind)
-            s.rect(x + 6, by, 104, 19, fill=fill, stroke=stroke, rx=3, dash=dash, sw=1.2)
-            s.text(x + 58, by + 13, label, size=9.2, weight="700", anchor="middle")
-            by += 21
-        by = y + 46
-        for label, kind in stack_blocks:
-            fill, stroke, dash = blk_fill(kind)
-            s.rect(x + 118, by, 104, 19, fill=fill, stroke=stroke, rx=3, dash=dash, sw=1.2)
-            s.text(x + 170, by + 13, label, size=9.2, weight="700", anchor="middle")
-            by += 21
-        yy = y + 174
-        for i, line in enumerate(foot):
-            s.text(x + 8, yy + i * 14, line, size=8.8, fill=MUTED if i < 2 else "#334155")
-        if dash_border:
-            s.rect(x, y, colw, col_h, fill="none", stroke=dash_border, rx=8, dash="5 3")
+    ACTIVE = {
+        "S0": "main", "S1": "system", "S2": "ctl", "S3": "ctl", "S4": "ctl",
+        "S5": "outer", "S6": "outer", "S7": "inner", "S8": "helper",
+        "S9": "inner", "S10": "inner", "S11": "inner", "S12": "ctl",
+    }
+    A_CALLER = {"ctl": "entry_ctl", "outer": "entry_outer", "inner": "outer", "helper": "inner"}
+    F_CALLER = {"ctl": "entry_ctl", "outer": "wrapper", "inner": "outer", "helper": "inner"}
 
-    # ---------------- data (S0..S12, measured) ----------------
     a_heap = {
         "S0": [],
-        "S1": [("control TCB 40", "tcb")],
-        "S2": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S4": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb")],
-        "S5": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af")],
-        "S7": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af"), ("inner 帧 144", "af")],
-        "S8": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af"), ("inner 帧 144", "af")],
-        "S9": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af"), ("inner 帧 144", "af")],
-        "S10": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af"), ("inner 帧 144", "af")],
-        "S11": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("outer TCB 40", "tcb"), ("outer 帧 120", "af"), ("inner 帧 144", "af")],
-        "S12": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
+        "S1": ["ctl_tcb"],
+        "S2": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S4": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb"],
+        "S5": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer"],
+        "S7": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer", "inner"],
+        "S8": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer", "inner"],
+        "S9": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer", "inner"],
+        "S10": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer", "inner"],
+        "S11": ["ctl_tcb", "ctl", "entry_ctl", "outer_tcb", "outer", "entry_outer", "inner"],
+        "S12": ["ctl_tcb", "ctl", "entry_ctl"],
     }
     a_stack = {
-        "S0": [("main 24", "main")],
-        "S1": [("main/start 56", "main"), ("system 4", "sys")],
-        "S2": [("main/start 56", "main")],
-        "S4": [("main/start 56", "main")],
-        "S5": [("main/start 56", "main")],
-        "S7": [("main/start 56", "main")],
-        "S8": [("main/start 56", "main"), ("helper 40", "helper")],
-        "S9": [("main/start 56", "main")],
-        "S10": [("main/start 56", "main")],
-        "S11": [("main/start 56", "main")],
-        "S12": [("main/start 56", "main")],
-    }
-    a_foot = {
-        "S0": ["heap 0; SP=0x2407FFE8", "TCB —; main 运行", "链: —"],
-        "S1": ["heap 40; SP=0x2407FFC4", "TCB system (static)", "链: system"],
-        "S2": ["heap 120; SP=0x2407FFC8", "TCB 0x24000E30", "链: control"],
-        "S4": ["heap 160; SP=0x2407FFC8", "TCB 0x24000E30", "链: control; outer READY"],
-        "S5": ["heap 288; SP=0x2407FFC8", "TCB 0x24000EA8", "链: outer"],
-        "S7": ["heap 440; SP=0x2407FFC8", "TCB 0x24000EA8", "链: outer→inner"],
-        "S8": ["heap 440; SP=0x2407FFA0", "TCB 0x24000EA8", "链: outer→inner→helper"],
-        "S9": ["heap 440; SP=0x2407FFC8", "TCB 0x24000EA8", "链: outer→inner"],
-        "S10": ["heap 440; SP=0x2407FFC8", "TCB 0x24000EA8", "链: outer→inner; wait"],
-        "S11": ["heap 440; SP=0x2407FFC8", "TCB 0x24000EA8", "链: outer→inner; resume"],
-        "S12": ["heap 120; SP=0x2407FFC8", "TCB 0x24000E30", "链: control"],
+        "S0": ["main"], "S1": ["main", "system"], "S2": ["main"], "S4": ["main"],
+        "S5": ["main"], "S7": ["main"], "S8": ["main", "helper"], "S9": ["main"],
+        "S10": ["main"], "S11": ["main"], "S12": ["main"],
     }
     f_heap = {
-        "S0": [],
-        "S1": [("control TCB 40", "tcb")],
-        "S2": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S4": [("control TCB 40", "tcb"), ("control 帧 72", "af"), ("临时 TCB 40", "temp")],
-        "S5": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S7": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S8": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S9": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S10": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S11": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
-        "S12": [("control TCB 40", "tcb"), ("control 帧 72", "af")],
+        "S0": [], "S1": ["ctl_tcb"],
+        "S2": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S4": ["ctl_tcb", "ctl", "entry_ctl", "temp_tcb"],
+        "S5": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S7": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S8": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S9": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S10": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S11": ["ctl_tcb", "ctl", "entry_ctl"],
+        "S12": ["ctl_tcb", "ctl", "entry_ctl"],
     }
     f_stack = {
-        "S0": [("main 24", "main")],
-        "S1": [("main/start 56", "main"), ("system 4", "sys")],
-        "S2": [("main/start 56", "main")],
-        "S4": [("main/start 56", "main")],
-        "S5": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff")],
-        "S7": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff"), ("inner 帧 144", "ff")],
-        "S8": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff"), ("inner 帧 144", "ff"), ("helper 40", "helper")],
-        "S9": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff"), ("inner 帧 144", "ff")],
-        "S10": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff"), ("inner 帧 144", "ff")],
-        "S11": [("main/start 56", "main"), ("wrapper TCB 32", "tcb"), ("outer 帧 112", "ff"), ("inner 帧 144", "ff")],
-        "S12": [("main/start 56", "main")],
+        "S0": ["main"], "S1": ["main", "system"], "S2": ["main"], "S4": ["main"],
+        "S5": ["main", "wrapper", "outer"], "S7": ["main", "wrapper", "outer", "inner"],
+        "S8": ["main", "wrapper", "outer", "inner", "helper"],
+        "S9": ["main", "wrapper", "outer", "inner"],
+        "S10": ["main", "wrapper", "outer", "inner"],
+        "S11": ["main", "wrapper", "outer", "inner"],
+        "S12": ["main"],
+    }
+    a_foot = {
+        "S0": ["heap 0; FP 0x2407FFE8", "SP=0x2407FFE8; TCB —", "root: main"],
+        "S1": ["heap 40; FP 0x2407FFC4", "SP=0x2407FFC4; TCB system(static)", "root: system"],
+        "S2": ["heap 120; FP 0x24000E58", "SP=0x2407FFC8; TCB 0x24000E30", "caller: entry 8B"],
+        "S4": ["heap 160; FP 0x24000E58", "SP=0x2407FFC8; TCB 0x24000E30", "caller: entry 8B; outer READY"],
+        "S5": ["heap 288; FP 0x24000ED0", "SP=0x2407FFC8; TCB 0x24000EA8", "caller: entry 8B（不是 control）"],
+        "S7": ["heap 440; FP 0x24000F50", "SP=0x2407FFC8; TCB 0x24000EA8", "caller: outer→entry"],
+        "S8": ["heap 440; FP 0x2407FFA0", "SP=0x2407FFA0; TCB 0x24000EA8", "caller: inner→outer→entry"],
+        "S9": ["heap 440; FP 0x24000F50", "SP=0x2407FFC8; TCB 0x24000EA8", "caller: outer→entry"],
+        "S10": ["heap 440; FP 0x24000F50", "SP=0x2407FFC8; TCB 0x24000EA8", "caller: outer→entry; wait"],
+        "S11": ["heap 440; FP 0x24000F50", "SP=0x2407FFC8; TCB 0x24000EA8", "caller: outer→entry; resume"],
+        "S12": ["heap 120; FP 0x24000E58", "SP=0x2407FFC8; TCB 0x24000E30", "caller: entry 8B"],
     }
     f_foot = {
-        "S0": ["heap 0; SP=0x2407FFE8", "TCB —; main 运行", "链: —"],
-        "S1": ["heap 40; SP=0x2407FFC4", "TCB system (static)", "链: system"],
-        "S2": ["heap 120; SP=0x2407FFC8", "TCB 0x24000F00", "链: control"],
-        "S4": ["heap 160; SP=0x2407FFC8", "TCB 0x24000F00", "链: control; outer READY"],
-        "S5": ["heap 120; SP=0x2407FF30", "TCB 0x2407FFA0", "链: outer"],
-        "S7": ["heap 120; SP=0x2407FEA0", "TCB 0x2407FFA0", "链: outer→inner"],
-        "S8": ["heap 120; SP=0x2407FE78", "TCB 0x2407FFA0", "链: outer→inner→helper"],
-        "S9": ["heap 120; SP=0x2407FEA0", "TCB 0x2407FFA0", "链: outer→inner"],
-        "S10": ["heap 120; SP=0x2407FEA0", "TCB 0x2407FFA0", "链: outer→inner; wait"],
-        "S11": ["heap 120; SP=0x2407FEA0", "TCB 0x2407FFA0", "链: outer→inner; resume"],
-        "S12": ["heap 120; SP=0x2407FFC8", "TCB 0x24000F00", "链: control"],
+        "S0": ["heap 0; FP 0x2407FFE8", "SP=0x2407FFE8; TCB —", "root: main"],
+        "S1": ["heap 40; FP 0x2407FFC4", "SP=0x2407FFC4; TCB system(static)", "root: system"],
+        "S2": ["heap 120; FP 0x24000F28", "SP=0x2407FFC8; TCB 0x24000F00", "caller: entry 8B"],
+        "S4": ["heap 160; FP 0x24000F28", "SP=0x2407FFC8; TCB 0x24000F00", "caller: entry 8B; outer READY"],
+        "S5": ["heap 120; FP 0x2407FF30", "SP=0x2407FF30; TCB 0x2407FFA0", "caller: wrapper（根）"],
+        "S7": ["heap 120; FP 0x2407FEA0", "SP=0x2407FEA0; TCB 0x2407FFA0", "caller: outer→wrapper"],
+        "S8": ["heap 120; FP 0x2407FE78", "SP=0x2407FE78; TCB 0x2407FFA0", "caller: inner→outer→wrapper"],
+        "S9": ["heap 120; FP 0x2407FEA0", "SP=0x2407FEA0; TCB 0x2407FFA0", "caller: outer→wrapper"],
+        "S10": ["heap 120; FP 0x2407FEA0", "SP=0x2407FEA0; TCB 0x2407FFA0", "caller: outer→wrapper; wait"],
+        "S11": ["heap 120; FP 0x2407FEA0", "SP=0x2407FEA0; TCB 0x2407FFA0", "caller: outer→wrapper; resume"],
+        "S12": ["heap 120; FP 0x24000F28", "SP=0x2407FFC8; TCB 0x24000F00", "caller: entry 8B"],
     }
 
     groups = [
         {
-            "title": "Async：帧与 TCB 在 Heap（上排进入/调用 →，下排返回/退出 ←）",
-            "sub": "control/outer/inner 的帧与 TCB 全在 AXI heap；共享栈只保留 main/start，普通 helper 临时占 40 B",
+            "title": "Async：新执行流在 Heap（outer 的 caller 是 entry 8B，不是 control）",
+            "sub": "control/outer 由 AsyncTaskStartup 调用，其 8B caller 帧随任务帧一起拷入 heap；inner 直接嵌套，helper 为普通栈帧",
             "ay": 112, "panel": 96,
-            "heap": a_heap, "stack": a_stack, "foot": a_foot,
+            "heap": a_heap, "stack": a_stack, "foot": a_foot, "caller": A_CALLER,
             "summary": [
-                "heap：control 120 + outer 168（TCB40+帧120/块128）+ inner 152（帧144/块152）= 440 B",
-                "共享栈：S2–S7 仅 main/start 56 B；S8 helper 临时 40 B（SP=0x2407FFA0）；返回即回弹",
-                "入口：outer 120 B / inner 144 B 先在栈上测量并拷贝，拷贝后 SP 回 stack_base；inner 不新建 TCB",
-                "S12：释放 outer TCB/帧与 inner 帧，heap 回 120 B；SP=0x2407FFC8；outer 退出后 control 恢复",
+                "heap：control 120（TCB40 + ctl64 + entry8 + 头8）；outer 168（TCB40 + outer112 + entry8 + 头8）",
+                "       inner 152（144 + 头8）；红=当前 FP 帧；紫虚线=caller（lr 指向的帧）",
+                "共享栈：S2–S7 仅 main/start 56 B；S8 helper 临时 40 B（SP=0x2407FFA0）",
+                "caller：control/outer → entry（AsyncTaskStartup 8B，heap）；inner → outer；helper → inner",
+                "control 是独立任务，不是 outer 的 caller；outer 的新执行流入口 caller 是 entry 8B",
+                "S12：释放 outer TCB/帧与 inner 帧，heap 回 120 B；SP=0x2407FFC8",
             ],
         },
         {
-            "title": "AsyncFast：帧与 TCB 在 Shared Stack（上排进入/调用 →，下排返回/退出 ←）",
-            "sub": "外层 TCB 在入口 wrapper 栈帧；outer/inner 帧在共享栈；heap 仅 control（S4 临时 TCB 40 → S5 释放）",
+            "title": "AsyncFast：新执行流在 Shared Stack（wrapper 是 caller；TCB 在 wrapper）",
+            "sub": "AsyncFastTaskStartup 是共享栈新执行流根：wrapper 40B（TCB32+保存8）→ outer 112 → inner 144 → helper 40；红=当前 FP 帧",
             "ay": 822, "panel": 806,
-            "heap": f_heap, "stack": f_stack, "foot": f_foot,
+            "heap": f_heap, "stack": f_stack, "foot": f_foot, "caller": F_CALLER,
             "summary": [
-                "heap：control 120 B；S4 临时 outer TCB 40 → heap 160；S5 wrapper 迁移后释放，回 120 B（峰值 160）",
-                "共享栈：main/start 56 + wrapper/TCB 40 + outer 112 + inner 144 + helper 40；TCB 在 0x2407FFA0",
-                "SP：outer 0x2407FF30 → inner 0x2407FEA0 → helper 0x2407FE78；返回逐层回到 0x2407FFC8",
-                "S12：栈帧/TCB 全部回收，SP=0x2407FFC8；TCB 回 heap control 0x24000F00；heap 120 B",
+                "heap：control 120（TCB40 + ctl64 + entry8 + 头8）；S4 临时 TCB40 → heap160；S5 释放回 120",
+                "共享栈：main/start 56 + wrapper40 + outer112 + inner144 + helper40；wrapper 含 TCB32 + 保存 r7/lr 8",
+                "wrapper = AsyncFastTaskStartup：新执行流根（无 caller 帧）；outer 的 caller 就是它",
+                "caller：outer → wrapper；inner → outer；helper → inner；control → entry（AsyncTaskStartup 8B）",
+                "SP：outer 0x2407FF30 → inner 0x2407FEA0 → helper 0x2407FE78；TCB 0x2407FFA0",
+                "S12：栈帧/TCB 回收，SP=0x2407FFC8；TCB 回 control 0x24000F00；heap 120 B",
             ],
         },
     ]
@@ -284,34 +277,84 @@ def memory_snapshots():
     bot = [("S9", "S9 helper 返回", 6), ("S10", "S10 挂起前", 5), ("S11", "S11 恢复", 4), ("S12", "S12 outer 退出", 3)]
     bot_events = ["Async_Yield 前（wait）", "恢复（resume）", "outer 退出 / control 恢复"]
 
+    def draw_column(x, y, title, heap_ids, stack_ids, foot, callers, is_s0=False):
+        s.rect(x, y, colw, col_h, fill="#ffffff", stroke="#94a3b8", rx=8)
+        s.text(x + 10, y + 18, title, size=11.8, weight="700")
+        s.text(x + 8, y + 36, "Heap", size=9.5, weight="700", fill="#9a3412")
+        s.text(x + 118, y + 36, "Stack", size=9.5, weight="700", fill="#1e40af")
+        s.rect(x + 6, y + 40, 104, 1, fill="#e2e8f0", stroke="none", rx=0)
+        s.rect(x + 118, y + 40, 104, 1, fill="#e2e8f0", stroke="none", rx=0)
+        pos = {}
+
+        def draw_lane(ids, lane_x, lane):
+            by = y + 46
+            for bid in ids:
+                h = H[bid]
+                lab = LABEL[bid]
+                if bid == "main" and is_s0:
+                    lab = "main 24"
+                fill, stroke, dash = STYLE[KIND[bid]]
+                sw = 1.2
+                if bid == ACTIVE.get(title.split()[0]):
+                    fill, stroke, dash = STYLE["red"]
+                    sw = 2.0
+                s.rect(lane_x, by, 104, h, fill=fill, stroke=stroke, rx=3, dash=dash, sw=sw)
+                s.text(lane_x + 52, by + h / 2 + 3, lab, size=8.3 if h >= 15 else 7.4,
+                       weight="700", anchor="middle")
+                pos[bid] = (lane_x, by, 104, h, lane)
+                by += h + 2
+
+        draw_lane(heap_ids, x + 6, "heap")
+        draw_lane(stack_ids, x + 118, "stack")
+
+        # caller arrows (dashed purple): from a frame to the frame of its caller (lr target)
+        for src, dst in callers.items():
+            if src not in pos or dst not in pos:
+                continue
+            sx0, sy0, sw0, sh0, lane0 = pos[src]
+            dx0, dy0, dw0, dh0, lane1 = pos[dst]
+            if lane0 == lane1:
+                ax = (x + 14) if lane0 == "heap" else (x + 126)
+                s.arrow(ax, sy0 + sh0 / 2, ax, dy0 + dh0 / 2, color="#7c3aed", marker="arc", dash="3 2", sw=1.3)
+            else:
+                # helper (stack) -> inner (heap)
+                s.arrow(x + 118, sy0 + sh0 / 2, x + 110, dy0 + dh0 / 2,
+                        color="#7c3aed", marker="arc", dash="3 2", sw=1.3)
+
+        yy = y + 174
+        for i, line in enumerate(foot):
+            s.text(x + 8, yy + i * 14, line, size=8.6, fill=MUTED if i < 2 else "#334155")
+
     for g in groups:
         ay = g["ay"]
         s.rect(20, g["panel"], 1780, 690, fill="#ffffff", stroke="#cbd5e1", rx=14)
         s.text(36, ay + 22, g["title"], size=18, weight="700")
         s.text(36, ay + 44, g["sub"], size=11, fill=MUTED)
-        # top row arrows + columns
+        # top row
         for i, (key, title) in enumerate(top):
             x = x0 + i * step
             if i < len(top) - 1:
                 s.arrow(x + colw + 3, ay + 82, x + step - 3, ay + 82, color="#475569", marker="ar", sw=1.8)
                 s.text(x + colw + 12, ay + 70, top_events[i], size=10, fill="#334155", anchor="middle")
-            column(x, col_y_top + (ay - 112), title, g["heap"][key], g["stack"][key], g["foot"][key])
-        # down arrow (last top -> first bottom)
+            draw_column(x, col_y_top + (ay - 112), title, g["heap"][key], g["stack"][key],
+                        g["foot"][key], g["caller"], is_s0=(key == "S0"))
+        # down arrow S8 -> S9
         last_x = x0 + 6 * step
         dcx = last_x + colw / 2
         top_bottom = col_y_top + (ay - 112) + col_h
         bot_top = col_y_bot + (ay - 112)
         s.arrow(dcx, top_bottom + 3, dcx, bot_top - 3, color="#475569", marker="ar", sw=1.8)
         s.text(dcx + 10, (top_bottom + bot_top) / 2 + 2, "helper 返回", size=10.5, fill="#334155")
-        # bottom row columns (right -> left)
+        # bottom row (right -> left)
         for key, title, idx in bot:
             x = x0 + idx * step
-            column(x, col_y_bot + (ay - 112), title, g["heap"][key], g["stack"][key], g["foot"][key], dash_border="#64748b")
+            draw_column(x, col_y_bot + (ay - 112), title, g["heap"][key], g["stack"][key],
+                        g["foot"][key], g["caller"])
             if idx > 3:
-                # arrow to the next bottom column (which is one position left)
                 xc1 = x + colw / 2
                 xc2 = x - step + colw / 2
-                s.arrow(xc1 - 8, col_y_bot + (ay - 112) + col_h + 18, xc2 + 8, col_y_bot + (ay - 112) + col_h + 18,
+                s.arrow(xc1 - 8, col_y_bot + (ay - 112) + col_h + 18, xc2 + 8,
+                        col_y_bot + (ay - 112) + col_h + 18,
                         color="#475569", marker="ar", sw=1.8)
                 s.text((xc1 + xc2) / 2, col_y_bot + (ay - 112) + col_h + 34,
                        bot_events[6 - idx], size=10, fill="#334155", anchor="middle")
@@ -319,22 +362,23 @@ def memory_snapshots():
         sy = col_y_bot + (ay - 112) + 8
         s.rect(30, sy, 740, 186, fill="#f8fafc", stroke="#cbd5e1", rx=9)
         s.text(46, sy + 26, g["title"].split("：")[0] + " 实测要点", size=13, weight="700")
-        s.lines(46, sy + 50, g["summary"], size=11, lh=22)
-        s.text(46, sy + 168, "S3 同 S2、S6 同 S5（仅调用前）未重复；S10 为 inner 即将挂起前快照。", size=9.8, fill=MUTED)
+        s.lines(46, sy + 46, g["summary"], size=10.4, lh=17)
+        s.text(46, sy + 170, "S3 同 S2、S6 同 S5（仅调用前）未重复；S10 为 inner 即将挂起前快照；红框=当前 FP 帧。",
+               size=9.4, fill=MUTED)
 
     # legend
     ly = 1528
     s.rect(30, ly, 1760, 54, fill="#ffffff", stroke="#cbd5e1", rx=9)
-    sw = [("TCB", TCB_BG, TCB_BD, None), ("Async 帧（heap）", AFRAME_BG, AFRAME_BD, None),
-          ("Fast 栈帧", FFRAME_BG, FFRAME_BD, None), ("helper 普通栈帧", "#e0e7ff", "#4f46e5", None),
-          ("main/start", "#e2e8f0", "#94a3b8", None), ("临时 TCB（S4）", TCB_BG, TCB_BD, "4 2")]
+    sw = [("TCB 块 40", "tcb"), ("Async 堆帧", "af"), ("Fast 栈帧", "ff"), ("helper", "helper"),
+          ("活跃帧 FP", "red"), ("main/start", "main"), ("临时 TCB", "temp")]
     lx = 46
-    for lab, fill, stroke, dash in sw:
+    for lab, kind in sw:
+        fill, stroke, dash = STYLE[kind]
         s.rect(lx, ly + 18, 20, 14, fill=fill, stroke=stroke, rx=3, dash=dash, sw=1.2)
-        s.text(lx + 26, ly + 29, lab, size=10.2)
-        lx += 160 if len(lab) > 8 else 130
-    s.text(1160, ly + 22, "静态 BSS：async_kernel + system TCB", size=10.2, weight="700", fill="#5b21b6")
-    s.text(1160, ly + 38, "0x24010E78（Async）/ 0x24010F48（Fast）；无堆静态 bootstrap 见 heap-less 图", size=9.5, fill=MUTED)
+        s.text(lx + 26, ly + 29, lab, size=9.8)
+        lx += 126 if len(lab) <= 8 else 142
+    s.text(1050, ly + 22, "静态 BSS：async_kernel + system TCB 0x24010E78 / 0x24010F48", size=10, weight="700", fill="#5b21b6")
+    s.text(1050, ly + 38, "entry=AsyncTaskStartup 8B；wrapper=AsyncFastTaskStartup(TCB32+保存8)；无堆见 heap-less", size=9.2, fill=MUTED)
     s.finish(OUT / "memory-snapshots.svg")
 
 
