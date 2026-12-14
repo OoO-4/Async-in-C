@@ -55,6 +55,61 @@ heap TCB still exists at creation and is freed when the task starts. Non-top fas
 | Timed / combined wait | no | no | O(1) unordered insert + on-demand merge sort |
 | `Async_Now()` | no | no | 4 reads + decode; <1 ms boundary degradation, never backwards |
 
+### 2.1 Diagrams: memory model
+
+![Memory model: Async / AsyncFast / FreeRTOS](docs/images/memory-layout.svg)
+
+| Mode | Heap | Shared stack (MSP) | TCB | Frames |
+| --- | --- | --- | --- | --- |
+| Async | TCB + per-layer heap frames | current call/ISR only (constant vs N) | heap | heap per layer |
+| AsyncFast (FastCreate) | steady 0; transient TCB at creation | entry wrapper frames + per-layer frames | entry wrapper stack (once per task, 32 B) | shared stack |
+| FreeRTOS reference | TCBs + worker private stacks (incl. idle/control) | separate MSP for ISR/exceptions | heap | heap private stack |
+| Fully heap-less | 0 (malloc/free forbidden) | entry wrapper + per-layer frames | entry wrapper stack or static TCB | shared stack |
+
+Same-function chain A/B (N=4, size64): Async heap 984 B / stack 176 B; AsyncFast heap 192 B /
+stack 872 B; FreeRTOS heap 5400 B (including worker stacks) + MSP 88 B. FreeRTOS worker stacks
+live in the heap, so MSP 88 B is not the same kind of stack measurement as Async's shared stack.
+See [DIAGRAMS.md](docs/DIAGRAMS.md) and [RAM_REPORT.md](docs/RAM_REPORT.md) §4.2.
+
+### 2.2 Diagrams: task lifecycle
+
+![Task lifecycle: Async vs AsyncFast](docs/images/task-lifecycle.svg)
+
+- **Async**: heap TCB at creation; entry mallocs and migrates the frame, resets SP to
+  `stack_base`; suspended frames stay in the heap; exit copies back and frees; TaskExit frees
+  the TCB. Any suspend/exit order.
+- **AsyncFast**: transient heap TCB (or a `FastStatic` static bootstrap) at creation; the entry
+  wrapper moves the TCB into its stack frame and frees the old TCB; the macro only defines the
+  per-layer scope while frames stay on the shared stack; `ExitFast` checks `fast_top` (LIFO) and
+  restores `stack_base`, then `ExitCurrentFastTask` switches before the wrapper frame is reclaimed.
+- An outer fast task may run/suspend while the inner one is alive, but must not return early;
+  never keep multiple sibling fast tasks suspended at once (use a nested chain or create/wait one
+  at a time). See [DIAGRAMS.md](docs/DIAGRAMS.md).
+
+### 2.3 Diagrams: chain A/B and alternate suspend/exit
+
+![Task flow: chain A/B and alternate](docs/images/task-flow.svg)
+
+- Same-function chain A/B: task(i) creates task(i+1) then waits; all N suspend and exit LIFO;
+  the only difference is whether frames/TCBs live in the heap (Async) or on the shared stack
+  (AsyncFast).
+- 2N simultaneous suspend/exit: build Fast chain F0..F3 first, then create Async A0..A3 below;
+  F0 runs while inner tasks are suspended, then re-suspends; exit order A0, F3, A1, F2, ...;
+  N=4: peak 992 B, stack 904 B, mismatch=0.
+- Reproduce: `examples\bench\h750_chain\run.ps1`, `examples\bench\h750_ram\run.ps1 -Alternate`.
+
+### 2.4 Diagrams: how to choose an API
+
+![API selection flow](docs/images/api-decision.svg)
+
+1. Heap allowed? No → `ASYNC_ENABLE_HEAP=0`, AsyncFast + `Async_TaskCreateFastStatic` /
+   `Async_TaskCreateStatic`; `Async_Start` uses a static entry bootstrap; entry/tasks may be
+   naked assembly.
+2. Need multiple tasks suspended concurrently in any order? → `Async_TaskCreate` + `Async`.
+3. Short/nested LIFO and TCB should not be in the heap? → `Async_TaskCreateFast` + `AsyncFast`.
+4. Static TCB? → `Async_TaskCreateStatic`; with AsyncFast frames still live on the shared stack.
+5. Normal `Async_TaskCreate` can also run an AsyncFast function, but its TCB stays in the heap.
+
 ## 3. Repository layout
 
 ```
@@ -66,6 +121,7 @@ tests/host/      219 host checks
 tests/compile/   GCC matrix 35/35; Zig/clang matrix 30/30 (compile-only)
 tests/qemu/      board harness / scheduler+waits runtime test (GCC) / timestamp race
 examples/bench/  STM32H750 DWT benchmarks: Async v0.2 vs FreeRTOS same logic
+tools/           install / debug / diagram generation (gen_diagrams.py -> docs/images/*.svg)
 third_party/     vendored FreeRTOS-Kernel subset (MIT) for comparison
 legacy/          v1 sources for reference
 ```
@@ -101,7 +157,7 @@ AsyncFast(void, app, (void)) {
 }
 AsyncEnd
 
-static void entry(void) { (void)Async_TaskCreate(app); }
+static void entry(void) { (void)Async_TaskCreateFast(app); }
 int main(void) { Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL); Async_Start(entry); }
 ```
 
@@ -111,14 +167,71 @@ will be overwritten while suspended.
 
 ### 4.1 Two task modes
 
-| | `Async` | `AsyncFast` |
+| | `Async` | `AsyncFast` (FastCreate) |
 | --- | --- | --- |
+| Creation | `Async_TaskCreate` (heap TCB) | `Async_TaskCreateFast` (transient heap TCB; entry-wrapper stack TCB) |
 | Frame | exact heap frame, allocated automatically at entry | shared stack, no transfer |
+| TCB | one per task, in the heap | one per task, in the entry wrapper stack frame (32 B) |
 | Suspended frame | persistent heap frame per task | remains on shared stack |
-| Multiple simultaneous suspensions | supported, each own heap frame | supported; entry/exit order checked, internals may interleave |
-| Allocation count | one malloc/free per function call | none |
-| Suitable for | arbitrary waits, long-lived tasks | short fast helpers with strict nesting |
-| Compiler | GCC only (runtime) | theoretically portable, not runtime-verified with clang/Zig |
+| Multiple simultaneous suspensions | supported in any order | nested LIFO only; no sibling fast tasks suspended together |
+| Allocation count | one malloc/free per function call | one transient heap TCB at creation (0 with FastStatic) |
+| Suitable for | arbitrary waits, long-lived/multi tasks | short nested LIFO helpers with a bounded stack budget |
+| Compiler | GCC only (runtime) | theoretically portable; GCC verified |
+
+Async task (arbitrary suspend / exit order):
+
+```c
+Async(void, worker, (void)) {
+    for (;;) {
+        Async_Wait(&btn_wait);   /* each suspended task keeps its own heap frame */
+        LED_Toggle();
+    }
+}
+AsyncEnd
+
+static void entry_async(void) { (void)Async_TaskCreate(worker); }
+```
+
+### 4.2 Fully heap-less mode (`ASYNC_ENABLE_HEAP=0`)
+
+No `malloc/free` is allowed, but AsyncFast still runs:
+
+![Fully heap-less memory model](docs/images/heap-less-memory.svg)
+
+- `Async_Start(entry)` uses an internal static entry bootstrap; the entry wrapper moves the TCB
+  into its stack frame;
+- `Async_TaskCreateFastStatic(&bootstrap, fn)`: heap-less fast task; the static bootstrap is only
+  used before start, and the TCB lives in the entry wrapper frame afterwards;
+- `Async_TaskCreateStatic(&tcb, fn)`: static-TCB task;
+- `Async_TaskCreate` / `Async_TaskCreateFast` return errors; `Async` frame migration is unavailable;
+- Entry/task functions may be `AsyncFast`, ordinary returning functions, or naked assembly;
+  AsyncFast still requires LIFO; do not suspend multiple sibling fast tasks at once.
+
+QEMU heap-less regression:
+
+```powershell
+.\tests\qemu\an385_lib\run.ps1 -NoHeap
+# NOHEAP-START / NOHEAP-PASS done=4 yields=15
+```
+
+The test fails immediately if `malloc/free` is called; it covers the static entry bootstrap,
+entry wrapper TCB, `Async_TaskCreateFastStatic`, `Async_TaskCreateStatic`, and a naked-assembly
+task entry (`naked_task`).
+
+### 4.3 Usage checklist and common mistakes
+
+- Choose the task model first: heap-less → FastStatic/static; concurrent arbitrary suspend →
+  Async; short/nested LIFO with stack TCB → FastCreate.
+- Never suspend multiple sibling fast tasks; use a nested chain or create/wait one at a time.
+- An outer fast task may run/suspend while inner tasks are alive, but must not return.
+- FastCreate TCB is in the entry wrapper stack (32 B); the heap only has a transient TCB
+  (N tasks created upfront still show N temporary TCBs in heap peak).
+- Do not use `Async_TaskCreate` in heap-less mode; do not call AsyncFast as an ordinary function.
+- Large locals/deep recursion in an Async function increase its heap frame; keep suspend logic in
+  one layer and use AsyncFast for short helpers.
+- FreeRTOS comparison: Async shared stack includes tasks+ISR; FreeRTOS worker stacks are in the
+  heap and MSP 88 B is ISR-only; compare totals (`heap + MSP`).
+- Full diagrams: [DIAGRAMS.md](docs/DIAGRAMS.md).
 
 ## 5. Verified results
 

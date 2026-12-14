@@ -8,6 +8,8 @@
 
 **项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
+
+> 图解：内存模型、任务生命周期、链式/交替流程、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
 `v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
@@ -52,6 +54,56 @@
 | 延时/组合等待 | 无 | 无 | 无序表 O(1) 插入 + 按需归并排序 |
 | `Async_Now()` | 无 | 无 | 固定 4 次读 + 解码；边界 <1ms 且不回退 |
 
+### 2.1 图解：内存模型
+
+![内存模型：Async / AsyncFast / FreeRTOS](docs/images/memory-layout.svg)
+
+| 模式 | Heap | 共享栈（MSP） | TCB 位置 | 帧位置 |
+| --- | --- | --- | --- | --- |
+| Async | TCB 40 B + 每层帧独立 heap | 仅当前调用/ISR（水位不随 N 增长） | heap | 每层 heap |
+| AsyncFast（FastCreate） | 稳态 0；创建瞬间临时 TCB | 入口 wrapper 帧 + 每层帧 | 入口 wrapper 栈帧（每任务一次，32 B） | 共享栈 |
+| FreeRTOS 对照 | TCB + worker 私有栈（含 idle/控制） | 独立 MSP，仅 ISR/异常 | heap | heap 私有栈 |
+| 完全无堆 | 0（malloc/free 禁止） | 入口 wrapper 帧 + 每层帧 | 入口 wrapper 栈帧或静态 TCB | 共享栈 |
+
+同功能链式 A/B（N=4、size64）：Async heap 984 B / stack 176 B；AsyncFast heap 192 B /
+stack 872 B；FreeRTOS heap 5400 B（含 worker 私有栈）+ MSP 88 B。注意 FreeRTOS 的 worker
+栈在 heap，MSP 88 B 不能与 Async 共享栈 176 B 直接当作同类 stack 比较。详见
+[DIAGRAMS.md](docs/DIAGRAMS.md) 与 [RAM_REPORT.md](docs/RAM_REPORT.md) §4.2。
+
+### 2.2 图解：任务生命周期
+
+![任务生命周期：Async vs AsyncFast](docs/images/task-lifecycle.svg)
+
+- **Async**：创建时 heap TCB → 入口 malloc 帧并拷贝、SP 回 `stack_base` → 挂起时帧在 heap →
+  退出时拷回/free → `TaskExit` free TCB。任意挂起/任意退出顺序。
+- **AsyncFast**：创建时临时 heap TCB（或 `FastStatic` 的静态 bootstrap）→ 入口 wrapper
+  把 TCB 迁到栈帧并释放旧 TCB → 宏只记录每层 scope、帧留共享栈 → `ExitFast` 检查
+  `fast_top`（LIFO）、恢复 `stack_base` → `ExitCurrentFastTask` 在帧回收前切走。
+- AsyncFast 外层可在内层存活时运行/挂起，但不能提前返回；不能同时挂起多个同级 fast 任务
+  （需链式嵌套或逐个创建/等待）。完整说明见 [DIAGRAMS.md](docs/DIAGRAMS.md)。
+
+### 2.3 图解：链式 A/B 与交替退出
+
+![任务流程：链式 A/B 与交替退出](docs/images/task-flow.svg)
+
+- 同功能链式 A/B：`task(i)` 创建 `task(i+1)` 后等待，N 个任务全部同时挂起、LIFO 退出；
+  唯一差别是帧/TCB 放在 heap（Async）还是共享栈（AsyncFast）。
+- 2N 同时挂起交替：先建 Fast 链 F0..F3，再在边界下建 Async A0..A3；F0 在内层存活时
+  先运行后重新挂起；退出顺序 A0、F3、A1、F2、…；N=4 peak 992 B、stack 904 B、mismatch=0。
+- 查看/复现：`./examples/bench/h750_chain/run.ps1`、`./examples/bench/h750_ram/run.ps1 -Alternate`。
+
+### 2.4 图解：怎么选 API
+
+![API 选择流程](docs/images/api-decision.svg)
+
+1. 能否用堆？不能用 → `ASYNC_ENABLE_HEAP=0`，`AsyncFast` + `Async_TaskCreateFastStatic` /
+   `Async_TaskCreateStatic`；`Async_Start` 用静态入口 bootstrap；入口/任务可裸汇编。
+2. 需要多个任务**同时任意挂起、任意顺序退出** → `Async_TaskCreate` + `Async`（帧在 heap）。
+3. 短小、嵌套 LIFO，且希望 TCB 不占堆 → `Async_TaskCreateFast` + `AsyncFast`
+   （TCB 在入口 wrapper 栈帧，帧在共享栈）。
+4. 需要静态 TCB → `Async_TaskCreateStatic`；用于 AsyncFast 时帧仍在共享栈，仍须 LIFO。
+5. 用普通 `Async_TaskCreate` 创建 AsyncFast 也能运行，但 TCB 在 heap（没有入口 wrapper TCB）。
+
 ## 3. 目录结构
 
 ```
@@ -63,6 +115,7 @@ tests/host/      219 个 host 检查
 tests/compile/   GCC 矩阵 35/35；Zig/clang 矩阵 30/30（仅编译）
 tests/qemu/      an385 骨架 / an385_lib 运行测试（GCC）/ an385_time 时间戳
 examples/bench/  STM32H750 DWT 基准：Async v0.2 与 FreeRTOS 同逻辑对比
+tools/           安装/调试/图解生成（gen_diagrams.py -> docs/images/*.svg）
 third_party/     FreeRTOS-Kernel 对比用子集（MIT）
 legacy/          v1 实现（参考用，待移除）
 ```
@@ -102,7 +155,7 @@ AsyncFast(void, app, (void)) {
 }
 AsyncEnd
 
-static void entry(void) { (void)Async_TaskCreate(app); }
+static void entry(void) { (void)Async_TaskCreateFast(app); }
 
 int main(void) {
     Async_SetTimebase(60000, &TIM7->CNT, timer_config, NULL);
@@ -117,9 +170,35 @@ static AsyncTcbStorage tcb;
 Async_TaskCreateStatic(&tcb, task_fn);
 ```
 
+Async 任务（需要任意挂起/任意退出顺序时）：
+
+```c
+Async(void, worker, (void)) {
+    for (;;) {
+        Async_Wait(&btn_wait);   /* 每个挂起任务各自持有 heap 帧 */
+        LED_Toggle();
+    }
+}
+AsyncEnd
+
+static void entry_async(void) { (void)Async_TaskCreate(worker); }
+```
+
+静态 TCB 与无堆 bootstrap：
+
+```c
+static AsyncTcbStorage tcb;
+Async_TaskCreateStatic(&tcb, fast_worker);           /* 静态 TCB；帧仍在共享栈 */
+
+static AsyncTcbStorage boot;
+static void entry_fast(void) { (void)Async_TaskCreateFastStatic(&boot, fast_worker); }
+```
+
 ### 4.1 完全无堆（`ASYNC_ENABLE_HEAP=0`）
 
 `ASYNC_ENABLE_HEAP=0` 时不允许任何 `malloc/free`，但仍可运行 AsyncFast：
+
+![完全无堆内存模型](docs/images/heap-less-memory.svg)
 
 - `Async_Start(entry)`：用内部静态 bootstrap TCB 启动入口；入口 wrapper 把 TCB 迁到入口栈帧；
 - `Async_TaskCreateFastStatic(&bootstrap, fn)`：无堆快速任务；bootstrap 静态 TCB 仅用于启动前，
@@ -139,6 +218,37 @@ QEMU 无堆回归：
 测试中 `malloc/free` 被调用会立即失败；覆盖静态入口 bootstrap、入口 wrapper TCB、
 `Async_TaskCreateFastStatic`、`Async_TaskCreateStatic`，以及一个裸汇编任务入口（`naked_task`），全部无堆完成。
 
+### 4.2 使用建议与常见错误
+
+**创建任务前先确认三件事**：
+
+1. 能否用堆？不能用 → `ASYNC_ENABLE_HEAP=0`，只用 `AsyncFast` + `FastStatic`/静态 TCB；
+2. 是否需要多个任务同时任意挂起、任意退出顺序？需要 → `Async`（帧在 heap）；
+3. 是否短小、嵌套 LIFO、希望 TCB 也进栈？是 → `AsyncFast` + `Async_TaskCreateFast`。
+
+**典型代码路径**：
+
+| 场景 | 任务函数 | 创建 | 帧 | TCB | 退出 |
+| --- | --- | --- | --- | --- | --- |
+| 长生命周期/任意等待 | `Async` | `Async_TaskCreate` | heap | heap | 任意 |
+| 短小嵌套、TCB 栈上 | `AsyncFast` | `Async_TaskCreateFast` | 共享栈 | 入口 wrapper 栈 | LIFO |
+| 静态 TCB | `AsyncFast`/`Async` | `Async_TaskCreateStatic` | 共享栈/heap | 静态 | LIFO/任意 |
+| 完全无堆 | `AsyncFast`/普通/裸汇编 | `Async_TaskCreateFastStatic` | 共享栈 | 入口 wrapper 栈 | LIFO |
+
+**常见错误**：
+
+- **AsyncFast 同时挂起多个同级任务**：退出顺序不满足 LIFO，会 panic/HardFault；改成链式嵌套，或逐个创建/等待。
+- **外层提前返回**：内层还存活时外层只能运行/挂起/阻塞，不能返回；否则 `ExitFast` 报 `ASYNC_ERR_STATE`。
+- **以为 FastCreate 的 TCB 在 heap**：TCB 在入口 wrapper 栈帧（32 B/任务）；heap 只有创建瞬间的临时 TCB（首次执行后释放）。一次性创建 N 个 Fast 任务再运行，heap 峰值仍含 N 个临时 TCB。
+- **无堆下用 `Async_TaskCreate`**：返回错误；改用 `Async_TaskCreateFastStatic`/`Async_TaskCreateStatic`；入口/任务不要用 `Async`（需要 heap 帧）。
+- **AsyncFast 当普通函数直接调用**：不是任务入口，会破坏 TCB/栈模型；必须通过 `Async_TaskCreateFast`/`Async_TaskCreateStatic`/`Async_TaskCreate` 创建任务。
+- **Async 任务里放大数组/深递归**：每层 Async 入口都会把整个实际帧拷到 heap；把挂起逻辑集中在一层，短小辅助用 AsyncFast。
+- **FreeRTOS 对比口径**：Async 共享栈含任务+ISR；FreeRTOS worker 私有栈在 heap，MSP 88 B 只是 ISR 主栈；按 `heap+MSP` 合计比较（见 §2.1/§6.1 与 RAM_REPORT §4.2）。
+- **`Async_Start` 无堆入口**：入口应为 `AsyncFast`/普通返回函数；用 `Async` 入口会因帧 malloc 失败。
+
+完整图解见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)；链式/交替复现见 `examples/bench/h750_chain` 与
+`examples/bench/h750_ram -Alternate`；无堆回归见 `tests\qemu\an385_lib\run.ps1 -NoHeap`。
+
 ## 5. 接口清单
 
 | 分组 | 接口 |
@@ -154,14 +264,16 @@ QEMU 无堆回归：
 
 ### 5.1 两种任务模型
 
-| | `Async` | `AsyncFast` |
+| | `Async` | `AsyncFast`（FastCreate） |
 | --- | --- | --- |
+| 任务创建 | `Async_TaskCreate`（heap TCB） | `Async_TaskCreateFast`（临时 heap TCB；入口 wrapper 栈 TCB） |
 | 栈帧 | 入口自动 malloc 精确堆帧 | 共享栈，不迁移 |
+| TCB | heap，每任务一个 | 入口 wrapper 栈帧，每任务一次（32 B） |
 | 挂起后帧 | 独立持久堆帧 | 留在共享栈 |
-| 多任务同时挂起 | 支持，各自堆帧 | 支持；进入/退出顺序检查，内部可交错 |
-| 分配次数 | 每次函数调用一次 malloc/free | 0 |
-| 适用 | 任意等待、长生命周期任务 | 短小、无嵌套乱序的 fast 辅助函数 |
-| 编译器 | GCC（clang/Zig 运行不支持） | 理论可移植，尚未运行验证 |
+| 多任务同时挂起 | 支持任意顺序 | 只能嵌套 LIFO；不能同时挂起多个同级 fast |
+| 分配次数 | 每次函数调用一次 malloc/free | 仅创建瞬间 1 个临时堆 TCB（FastStatic 为 0） |
+| 适用 | 任意等待、长生命周期/多任务 | 短小、嵌套 LIFO、栈预算可控的辅助任务 |
+| 编译器 | GCC（clang/Zig 运行不支持） | 理论可移植；GCC 已验证 |
 
 ## 6. 已验证内容
 

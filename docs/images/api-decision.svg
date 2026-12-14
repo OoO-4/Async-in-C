@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="930" viewBox="0 0 1320 930" role="img" aria-label="API 选择：Async / AsyncFast / 静态 / 无堆">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/></marker><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/></marker><style>text{font-family:'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif;fill:#1f2937} .mono{font-family:'Cascadia Code','Consolas','DejaVu Sans Mono',monospace} .small{font-size:12px;fill:#6b7280}</style></defs>
+<rect x="0" y="0" width="1320" height="930" rx="0" fill="#f8fafc" stroke="none" stroke-width="1.5"/>
+<text x="28" y="38" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="25" fill="#1f2937" font-weight="700" text-anchor="start">API 选择：Async / AsyncFast / 静态 / 无堆</text>
+<text x="28" y="63" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#6b7280" font-weight="400" text-anchor="start">先看能否用堆，再看是否需要任意挂起/退出；AsyncFast 必须满足 LIFO</text>
+<rect x="520" y="82" width="280" height="52" rx="9" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+<text x="530" y="102" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="15" fill="#1f2937" font-weight="700" text-anchor="start">需要创建任务</text>
+<text x="530" y="121" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">按下面的判断选 API</text>
+<line x1="660" y1="134" x2="660" y2="160" stroke="#475569" stroke-width="2" marker-end="url(#ar)"/>
+<polygon points="660,157.0 840.0,205 660,253.0 480.0,205" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.5"/>
+<text x="660" y="196" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">允许 malloc / free？</text>
+<text x="660" y="214" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">ASYNC_ENABLE_HEAP=1 ?</text>
+<line x1="480" y1="205" x2="330" y2="205" stroke="#15803d" stroke-width="2" marker-end="url(#arg)"/>
+<text x="405" y="191" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#15803d" font-weight="400" text-anchor="middle">否 / 无堆</text>
+<rect x="30" y="138" width="300" height="172" rx="9" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+<text x="40" y="158" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="14" fill="#1f2937" font-weight="700" text-anchor="start">无堆路径（ASYNC_ENABLE_HEAP=0）</text>
+<text x="40" y="177" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">AsyncFast + FastStatic/Static</text>
+<text x="40" y="193" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_TaskCreateFastStatic(&amp;boot, fn)</text>
+<text x="40" y="209" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_TaskCreateStatic(&amp;tcb, fn)</text>
+<text x="40" y="225" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_Start 用静态入口 bootstrap</text>
+<text x="40" y="241" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">不可用 Async 帧；入口可裸汇编</text>
+<rect x="30" y="326" width="300" height="86" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="40" y="346" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">无堆验证</text>
+<text x="40" y="365" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">run.ps1 -NoHeap → NOHEAP-PASS</text>
+<text x="40" y="381" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">malloc/free 调用即失败</text>
+<text x="40" y="397" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Fast LIFO；逐个创建/等待</text>
+<line x1="660" y1="253" x2="660" y2="290" stroke="#475569" stroke-width="2" marker-end="url(#ar)"/>
+<text x="674" y="276" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">是</text>
+<polygon points="660,290.0 875.0,345 660,400.0 445.0,345" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+<text x="660" y="336" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">需要多个任务同时任意挂起、</text>
+<text x="660" y="354" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">任意顺序退出/长时间等待？</text>
+<path d="M 445 345 L 360 345 L 360 430 L 330 430" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arb)"/>
+<text x="388" y="331" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1d4ed8" font-weight="400" text-anchor="middle">是</text>
+<rect x="30" y="430" width="300" height="170" rx="9" fill="#f8fbff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="40" y="450" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="15" fill="#1f2937" font-weight="700" text-anchor="start">Async</text>
+<text x="40" y="469" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_TaskCreate(fn)</text>
+<text x="40" y="485" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async 函数：每层独立 malloc 帧</text>
+<text x="40" y="501" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">TCB 40 B + 帧在 heap</text>
+<text x="40" y="517" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">共享栈仅当前调用/ISR</text>
+<text x="40" y="533" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">任意挂起/任意退出顺序</text>
+<rect x="30" y="620" width="300" height="96" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="40" y="640" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">实测（N=4 size64）</text>
+<text x="40" y="659" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">heap 984 / stack 176</text>
+<text x="40" y="675" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">合计 1160 B</text>
+<text x="40" y="691" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">链式/乱序退出均稳定</text>
+<line x1="660" y1="400" x2="660" y2="450" stroke="#475569" stroke-width="2" marker-end="url(#ar)"/>
+<text x="674" y="428" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">否（短小 / 嵌套 LIFO）</text>
+<polygon points="660,460.0 855.0,510 660,560.0 465.0,510" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+<text x="660" y="501" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">TCB 也放栈？</text>
+<text x="660" y="519" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="600" text-anchor="middle">（无持久堆 TCB）</text>
+<line x1="685" y1="560" x2="685" y2="630" stroke="#15803d" stroke-width="2" marker-end="url(#arg)"/>
+<text x="697" y="600" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#15803d" font-weight="400" text-anchor="start">是</text>
+<rect x="470" y="630" width="430" height="160" rx="9" fill="#f7fef9" stroke="#15803d" stroke-width="1.5"/>
+<text x="480" y="650" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="15" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast + Async_TaskCreateFast</text>
+<text x="480" y="669" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_TaskCreateFast(fn) → 入口 wrapper 栈 TCB</text>
+<text x="480" y="685" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">AsyncFast 宏只定义每层 scope；帧留共享栈</text>
+<text x="480" y="701" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">heap：仅创建瞬间临时 TCB；稳态 0</text>
+<text x="480" y="717" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">必须 LIFO；不能同时挂起多个同级 fast</text>
+<text x="480" y="733" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">N=4：heap 192 / stack 872</text>
+<line x1="855" y1="510" x2="930" y2="510" stroke="#475569" stroke-width="2" marker-end="url(#ar)"/>
+<text x="892" y="496" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">否</text>
+<rect x="930" y="430" width="360" height="170" rx="9" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="940" y="450" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="15" fill="#1f2937" font-weight="700" text-anchor="start">堆 / 静态 TCB + AsyncFast</text>
+<text x="940" y="469" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async_TaskCreate(fn) → 堆 TCB</text>
+<text x="940" y="485" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">或 Async_TaskCreateStatic(&amp;tcb, fn)</text>
+<text x="940" y="501" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">AsyncFast 帧仍在共享栈</text>
+<text x="940" y="517" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">仍须 LIFO；无入口 wrapper TCB</text>
+<text x="940" y="533" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">静态 TCB 也可用于 Async 任务</text>
+<rect x="930" y="620" width="360" height="96" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="940" y="640" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">注意</text>
+<text x="940" y="659" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">入口 wrapper TCB 只在 FastStatic/Fast 路径</text>
+<text x="940" y="675" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">普通创建 AsyncFast 也能跑，但 TCB 在 heap</text>
+<text x="940" y="691" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">需要 TCB 栈上 → 用 Fast 创建接口</text>
+<rect x="30" y="816" width="1260" height="82" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="46" y="842" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="14" fill="#1f2937" font-weight="700" text-anchor="start">三条规则：</text>
+<text x="46" y="864" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12.5" fill="#1f2937" font-weight="400" text-anchor="start">1) Async 帧在 heap，共享栈水位不随 N 增长；AsyncFast 帧/TCB 在共享栈，heap 只留瞬时 TCB。</text>
+<text x="46" y="884" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12.5" fill="#1f2937" font-weight="400" text-anchor="start">2) AsyncFast 必须后进先出；外层可在内层存活时运行/挂起但不能返回。需要独立挂起/任意退出选 Async。</text>
+</svg>

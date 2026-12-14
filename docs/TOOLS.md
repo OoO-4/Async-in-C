@@ -585,6 +585,7 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   - 新队列：插入 94/29、删除 647/245、到期 45/18、NextDeadline 52/19（Cache 关/开）；
   - Cache 开对两者都更快；旧集成“Cache 开慢 5–6 倍”异常关闭。
 - Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
+- 图解：`docs/DIAGRAMS.md`（内存模型/生命周期/链式与交替/API 选择）；重新生成：`python tools/gen_diagrams.py`。
 - 同负载占用 `examples/bench/footprint`：Async text 3572 B vs FreeRTOS 3740 B；
   静态合计 20600 vs 20428 B（+0.84%）；旧完整基准表不是同负载比较。
 - RAM 对比已拆分 heap/stack：FreeRTOS heap actual 5400 B（含 worker 私有栈/TCB/控制）

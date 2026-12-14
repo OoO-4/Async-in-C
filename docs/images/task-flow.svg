@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1540" height="920" viewBox="0 0 1540 920" role="img" aria-label="任务流程：同功能链式 A/B 与 2N 同时挂起交替">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/></marker><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/></marker><style>text{font-family:'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif;fill:#1f2937} .mono{font-family:'Cascadia Code','Consolas','DejaVu Sans Mono',monospace} .small{font-size:12px;fill:#6b7280}</style></defs>
+<rect x="0" y="0" width="1540" height="920" rx="0" fill="#f8fafc" stroke="none" stroke-width="1.5"/>
+<text x="28" y="38" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="25" fill="#1f2937" font-weight="700" text-anchor="start">任务流程：同功能链式 A/B 与 2N 同时挂起交替</text>
+<text x="28" y="63" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#6b7280" font-weight="400" text-anchor="start">N=4、size64、depth1；mismatch=0、stack_base 前/后一致、两轮栈水位相同</text>
+<rect x="24" y="88" width="742" height="800" rx="14" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="40" y="116" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="17" fill="#1f2937" font-weight="700" text-anchor="start">A. 同功能链式 A/B：唯一差别是帧/TCB 在 heap 还是 stack</text>
+<text x="40" y="136" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#6b7280" font-weight="400" text-anchor="start">task(i) 创建 task(i+1) 后等待；全部 N 个同时挂起，再 LIFO 退出</text>
+<text x="44" y="164" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="14" fill="#15803d" font-weight="700" text-anchor="start">AsyncFast（Async_TaskCreateFast）</text>
+<rect x="44" y="176" width="320" height="262" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="56" y="198" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1e40af" font-weight="700" text-anchor="start">共享栈：F0 → F3 嵌套帧</text>
+<rect x="58" y="210" width="292" height="46" rx="9" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="68" y="230" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F0 frame 160 B + TCB 32 B</text>
+<rect x="58" y="264" width="292" height="46" rx="9" fill="#93c5fd" stroke="#2563eb" stroke-width="1.5"/>
+<text x="68" y="284" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F1 frame 160 B + TCB 32 B</text>
+<rect x="58" y="318" width="292" height="46" rx="9" fill="#93c5fd" stroke="#2563eb" stroke-width="1.5"/>
+<text x="68" y="338" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F2 frame 160 B + TCB 32 B</text>
+<rect x="58" y="372" width="292" height="46" rx="9" fill="#93c5fd" stroke="#2563eb" stroke-width="1.5"/>
+<text x="68" y="392" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F3 frame 160 B + TCB 32 B</text>
+<text x="56" y="430" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1d4ed8" font-weight="700" text-anchor="start">stack 水位 872 B</text>
+<line x1="380" y1="230" x2="380" y2="350" stroke="#15803d" stroke-width="2" marker-end="url(#arg)"/>
+<text x="390" y="260" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#15803d" font-weight="400" text-anchor="start">创建顺序</text>
+<text x="390" y="276" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#15803d" font-weight="400" text-anchor="start">F0→F1→F2→F3</text>
+<line x1="450" y1="350" x2="450" y2="230" stroke="#be123c" stroke-width="2" marker-end="url(#arr)"/>
+<text x="460" y="278" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#be123c" font-weight="400" text-anchor="start">退出顺序</text>
+<text x="460" y="294" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#be123c" font-weight="400" text-anchor="start">F3→F2→F1→F0</text>
+<rect x="530" y="176" width="214" height="100" rx="9" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+<text x="540" y="196" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">AsyncFast Heap</text>
+<text x="540" y="215" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">临时 TCB 40 B</text>
+<text x="540" y="231" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">peak = B+40 = 192 B</text>
+<text x="540" y="247" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">结束 current = 152 B</text>
+<text x="530" y="300" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#166534" font-weight="400" text-anchor="start">4 个 TCB 全在栈</text>
+<text x="530" y="320" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#166534" font-weight="400" text-anchor="start">帧 160 B ×4 在栈</text>
+<text x="44" y="486" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="14" fill="#1d4ed8" font-weight="700" text-anchor="start">Async（Async_TaskCreate）</text>
+<rect x="44" y="498" width="320" height="130" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="56" y="520" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1e40af" font-weight="700" text-anchor="start">共享栈：仅控制/入口临时帧</text>
+<rect x="58" y="532" width="292" height="42" rx="9" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="68" y="552" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">控制/入口帧 176 B（不随 N 增长）</text>
+<rect x="44" y="646" width="320" height="160" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+<text x="56" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#9a3412" font-weight="700" text-anchor="start">Heap：A0..A3 各 TCB 40 B + 帧 160+8 B</text>
+<rect x="58" y="680" width="140" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="68" y="700" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A0 TCB+frame</text>
+<text x="68" y="719" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="208" y="680" width="140" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="218" y="700" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A1 TCB+frame</text>
+<text x="218" y="719" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="58" y="732" width="140" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="68" y="752" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A2 TCB+frame</text>
+<text x="68" y="771" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="208" y="732" width="140" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="218" y="752" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A3 TCB+frame</text>
+<text x="218" y="771" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<text x="56" y="792" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#b91c1c" font-weight="700" text-anchor="start">heap peak 984 B；stack 176 B</text>
+<line x1="380" y1="720" x2="380" y2="780" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arb)"/>
+<text x="390" y="740" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#1d4ed8" font-weight="400" text-anchor="start">全部挂起</text>
+<text x="390" y="756" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#1d4ed8" font-weight="400" text-anchor="start">帧在 heap</text>
+<rect x="530" y="498" width="214" height="200" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="540" y="518" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">实测对比（N=4）</text>
+<text x="540" y="537" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Async:</text>
+<text x="540" y="553" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">  heap 984 / stack 176</text>
+<text x="540" y="569" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">AsyncFast:</text>
+<text x="540" y="585" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">  heap 192 / stack 872</text>
+<text x="540" y="601" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">heap 差 792 B</text>
+<text x="540" y="617" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">stack 差 696 B</text>
+<text x="530" y="730" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#6b7280" font-weight="400" text-anchor="start">F0 退出前 F1..F3 必须已退出；</text>
+<text x="530" y="748" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#6b7280" font-weight="400" text-anchor="start">否则 ExitFast panic。</text>
+<text x="530" y="774" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#6b7280" font-weight="400" text-anchor="start">F0 可在内层存活时先运行/挂起，</text>
+<text x="530" y="792" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#6b7280" font-weight="400" text-anchor="start">但不能提前返回。</text>
+<rect x="786" y="88" width="730" height="800" rx="14" fill="#fffafc" stroke="#f9a8d4" stroke-width="1.5"/>
+<text x="802" y="116" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="17" fill="#1f2937" font-weight="700" text-anchor="start">B. 2N 同时挂起 + 交替退出（-Alternate）</text>
+<text x="802" y="136" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#6b7280" font-weight="400" text-anchor="start">先建 Fast 嵌套链 F0..F3，再在边界下建 Async A0..A3；全部同时挂起</text>
+<text x="806" y="164" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#15803d" font-weight="700" text-anchor="start">1) 建立 Fast 链（逐个进入并挂起）</text>
+<rect x="806" y="176" width="330" height="130" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<rect x="820" y="190" width="302" height="40" rx="9" fill="#93c5fd" stroke="#2563eb" stroke-width="1.5"/>
+<text x="830" y="210" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F0 frame + TCB 32 B</text>
+<rect x="820" y="236" width="302" height="40" rx="9" fill="#93c5fd" stroke="#2563eb" stroke-width="1.5"/>
+<text x="830" y="256" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">F1 frame + TCB 32 B</text>
+<text x="820" y="296" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#1e40af" font-weight="400" text-anchor="start">… F2、F3 依次嵌套在下方</text>
+<text x="1156" y="190" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F0</text>
+<text x="1156" y="236" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F1</text>
+<text x="1156" y="280" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F2</text>
+<text x="1156" y="300" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F3</text>
+<text x="806" y="350" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1d4ed8" font-weight="700" text-anchor="start">2) 在 Fast 边界下创建 Async（帧 heap）</text>
+<rect x="806" y="362" width="330" height="118" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+<rect x="820" y="374" width="142" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="830" y="394" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A0 TCB+frame</text>
+<text x="830" y="413" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="972" y="374" width="142" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="982" y="394" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A1 TCB+frame</text>
+<text x="982" y="413" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="820" y="422" width="142" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="830" y="442" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A2 TCB+frame</text>
+<text x="830" y="461" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<rect x="972" y="422" width="142" height="46" rx="9" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+<text x="982" y="442" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="700" text-anchor="start">A3 TCB+frame</text>
+<text x="982" y="461" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">40 + 168 B</text>
+<text x="820" y="472" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11" fill="#9a3412" font-weight="400" text-anchor="start">A0..A3 全部挂起；Fast 帧在上、Async 帧在 heap</text>
+<text x="806" y="520" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#7c2d12" font-weight="700" text-anchor="start">3) 非 FIFO：F0 先运行再挂起（不退出）</text>
+<rect x="806" y="532" width="330" height="64" rx="9" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+<text x="816" y="552" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">Notify F0</text>
+<text x="816" y="571" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">F0 运行 → 重新挂起；fast_early 计数</text>
+<text x="816" y="587" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">不能返回（内层 F1..F3 仍存活）</text>
+<text x="806" y="634" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#be123c" font-weight="700" text-anchor="start">4) 交替退出（每轮）</text>
+<rect x="806" y="648" width="68" height="38" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+<text x="816" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">A0</text>
+<rect x="888" y="648" width="68" height="38" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="898" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F3</text>
+<line x1="874" y1="667" x2="888" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="970" y="648" width="68" height="38" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+<text x="980" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">A1</text>
+<line x1="956" y1="667" x2="970" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="1052" y="648" width="68" height="38" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1062" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F2</text>
+<line x1="1038" y1="667" x2="1052" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="1134" y="648" width="68" height="38" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+<text x="1144" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">A2</text>
+<line x1="1120" y1="667" x2="1134" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="1216" y="648" width="68" height="38" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1226" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F1</text>
+<line x1="1202" y1="667" x2="1216" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="1298" y="648" width="68" height="38" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+<text x="1308" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">A3</text>
+<line x1="1284" y1="667" x2="1298" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="1380" y="648" width="68" height="38" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1390" y="668" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">F0</text>
+<line x1="1366" y1="667" x2="1380" y2="667" stroke="#475569" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="806" y="714" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="11.5" fill="#6b7280" font-weight="400" text-anchor="start">Async 与 Fast 交替退出；Fast 必须 F3→F2→F1→F0</text>
+<rect x="806" y="742" width="330" height="112" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="816" y="762" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">实测（N=4）</text>
+<text x="816" y="781" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">baseline/current = 192 B</text>
+<text x="816" y="797" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">peak 992 B（理论 B+N×(136+S)）</text>
+<text x="816" y="813" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">stack 904 B（r1=r2）</text>
+<text x="816" y="829" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">mismatch 0；2 轮分配 26 次</text>
+<rect x="1156" y="742" width="330" height="112" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1166" y="762" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="13" fill="#1f2937" font-weight="700" text-anchor="start">N=1/2/4/8</text>
+<text x="1166" y="781" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">peak 384/592/992/1792</text>
+<text x="1166" y="797" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">stack 352/536/904/1640</text>
+<text x="1166" y="813" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">Fast TCB 在入口 wrapper 栈帧</text>
+<text x="1166" y="829" font-family="'Microsoft YaHei','Segoe UI','Noto Sans CJK SC',Arial,sans-serif" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start">heap 仅瞬时 40 B 临时 TCB</text>
+</svg>

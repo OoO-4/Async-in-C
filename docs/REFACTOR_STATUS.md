@@ -444,3 +444,13 @@ powershell -File tests\compile\matrix.ps1
       覆盖入口 wrapper、FastStatic、Async_TaskCreateStatic 与裸汇编任务入口（`naked_task`）。
 - [x] 注意：AsyncFast 仍要求 LIFO；无堆测试逐个创建/等待 worker，不用多个同级 fast 同时挂起。
 - [x] 任务入口函数可为裸汇编（`naked_task` 已测）；入口 wrapper 仍为 C（不依赖堆），按许可也可替换为裸汇编。
+
+
+## 2026-12-14 22:00–22:20（文档图解：内存/任务流程/API 选择）
+
+- [x] 新增 `tools/gen_diagrams.py`（纯 SVG 生成，无外部依赖）和 `docs/images/`：
+      `memory-layout.svg`、`heap-less-memory.svg`、`task-lifecycle.svg`、`task-flow.svg`、`api-decision.svg`。
+- [x] 新增 `docs/DIAGRAMS.md`：图例、内存模型、无堆模型、生命周期、链式/交替、API 选择、常见错误。
+- [x] README/README.en 增加图解章节（内存/生命周期/链式交替/API 选择）、创建 API 对照、
+      无堆与常见错误说明；修正快速开始为 AsyncFast 使用 `Async_TaskCreateFast`。
+- [x] 文档链接检查通过；图像由 Python XML 解析验证。
