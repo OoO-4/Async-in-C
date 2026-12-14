@@ -364,13 +364,12 @@ Async(void, control, (void))
     }
     const uint32_t baseline = g_heap_current;
     const uint32_t stack_before = (uint32_t)async_kernel.stack_base;
-    /* Async worker 帧含 Wait 局部变量/guard：payload=88+TASK_SIZE。Fast 任务首次进入时
-     * 把 TCB 迁移到栈帧（旧堆 TCB 释放）；创建瞬间的堆 TCB 峰值 B+40 小于 Async 帧峰值。
-     * 关闭栈上 TCB 时，Fast TCB 常驻堆，峰值再加 N*40。 */
+    /* Async worker 帧含 Wait 局部变量/guard：payload=88+TASK_SIZE。Fast 任务由
+     * Async_TaskCreateFast 创建，入口 wrapper 帧持有 TCB；创建瞬间的临时堆 TCB 峰值
+     * B+40 小于 Async 帧峰值，TCB 不再占 N*40。 */
     const uint32_t frame_payload = 88u + (uint32_t)TASK_SIZE;
-    const uint32_t fast_heap_tcb = ASYNC_FAST_TCB_IN_STACK ? 0u : TASK_COUNT * 40u;
     const uint32_t expected_peak =
-        baseline + TASK_COUNT * (40u + frame_payload + 8u) + fast_heap_tcb;
+        baseline + TASK_COUNT * (40u + frame_payload + 8u);
     uint32_t mismatch = 0, overall_peak = 0, stack_r1 = 0, stack_r2 = 0;
     uint32_t fast_early = 0, total_ran = 0, local_ok = 0;
     g_f_local_ok = 0;
@@ -385,7 +384,7 @@ Async(void, control, (void))
 
         /* 1) 先建立 AsyncFast 嵌套链：F0..F_last 全部挂起。 */
         for (uint32_t i = 0; i < TASK_COUNT; ++i) {
-            (void)Async_TaskCreate(alt_fast_worker);
+            (void)Async_TaskCreateFast(alt_fast_worker);
             while (g_f_started < i + 1u) {
                 Async_WaitFor(&g_control_wait, Async_Ms(1));
             }
@@ -490,7 +489,11 @@ Async(void, control, (void))
     bench_done();
 #else
     for (uint32_t i = 0; i < TASK_COUNT; ++i) {
+#if FAST_MODE
+        (void)Async_TaskCreateFast(worker);
+#else
         (void)Async_TaskCreate(worker);
+#endif
     }
 
     /* async：等所有 worker 进入等待；asyncFast：等所有 worker 顺序执行完。 */

@@ -30,6 +30,12 @@
 #ifndef CHAIN_FAST
 #define CHAIN_FAST 0
 #endif
+
+#if CHAIN_FAST
+#define CHAIN_CREATE(fn) Async_TaskCreateFast(fn)
+#else
+#define CHAIN_CREATE(fn) Async_TaskCreate(fn)
+#endif
 #ifndef STACK_PAINT_BYTES
 #define STACK_PAINT_BYTES (16u * 1024u)
 #endif
@@ -213,7 +219,7 @@ Async(void, chain_task, (void))
     volatile uint32_t guard = 0x5A5A0000u ^ id;
     ++g_started;
     if (id + 1u < TASK_COUNT) {
-        (void)Async_TaskCreate(chain_task);
+        (void)CHAIN_CREATE(chain_task);
     }
     Async_Wait(&g_wait[id]);
     if (guard == (0x5A5A0000u ^ id)) ++g_local_ok;
@@ -235,7 +241,7 @@ Async(void, control, (void))
     uint32_t expected = baseline + (CHAIN_FAST ? 40u : TASK_COUNT * (144u + (uint32_t)TASK_SIZE));
     uint32_t mismatch = 0;
 
-    (void)Async_TaskCreate(chain_task);
+    (void)CHAIN_CREATE(chain_task);
     while (g_started < TASK_COUNT) {
         Async_WaitFor(&g_control_wait, Async_Ms(1));
     }

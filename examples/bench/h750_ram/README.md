@@ -25,8 +25,8 @@ maxalloc 96/144/336/1104 B，stack 112/160/352/1120 B。
 > 注意：本模式是 Async 持久挂起 vs AsyncFast 顺序执行完，功能不同；同功能帧位置 A/B 见
 > `examples/bench/h750_chain`。以下只用来说明 TCB/栈的极端差异。
 
-任务顺序执行、无 heap 迁移帧；AsyncFast 的 TCB 也在首次进入时迁移到栈帧
-（`AsyncFastTcbStorage` 32 B/任务），旧堆 TCB 释放；本模式一次只运行一个 worker，
+任务顺序执行、无 heap 迁移帧；AsyncFast 任务用 `Async_TaskCreateFast` 创建，TCB 在入口 wrapper
+栈帧（每任务一次，32 B），旧堆 TCB 在任务开始时释放；本模式一次只运行一个 worker，
 所以栈水位在旧值上 +32 B。heap peak 仍含创建阶段一次性分配的 N 个临时 TCB（40 B/个）：
 
 | N/配置 | heap current/peak | stack used |
@@ -60,7 +60,7 @@ Async 每任务 `40(TCB)+88+S+8(frame)`；AsyncFast 每任务帧和 TCB 都在�
 | 1 | 184 / 184 | 384 / 384 | 352 / 352 | 0 |
 | 2 | 192 / 192 | 592 / 592 | 536 / 536 | 0 |
 | 4 | 192 / 192 | 992 / 992 | 904 / 904 | 0 |
-| 8 | 192 / 192 | 1792 / 1792 | 1664 / 1664 | 0 |
+| 8 | 192 / 192 | 1792 / 1792 | 1640 / 1640 | 0 |
 
 N=4：size16 peak800/stack664，size256 peak1760/stack1864，depth4 peak992/stack1024；
 全部 mismatch=0；`stack_base` 前后一致。详见 [docs/RAM_REPORT.md](../../../docs/RAM_REPORT.md) §4.3。

@@ -125,8 +125,9 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 `examples/bench/h750_chain`：N 个任务链式创建（task i 创建 task i+1 后等待），
 全部同时挂起，再按 LIFO 唤醒退出；每个任务有相同 `TASK_SIZE` 本地数组、`TASK_DEPTH`
 递归和局部 guard；仅用 `-Fast` 切换任务函数为 `AsyncFast`/`Async`。
-默认 `ASYNC_FAST_TCB_IN_STACK=1`：AsyncFast 的 TCB 也放在任务栈帧内，首次进入时从
-临时堆 TCB 迁移到栈并释放旧堆 TCB。
+`Async_TaskCreateFast` 创建的快速任务：TCB 定义在**任务入口 wrapper 栈帧**中（每任务一次），
+所有嵌套协程层共享；每层协程作用域/帧由协程宏独立定义。任务开始执行时把创建阶段的临时堆
+TCB 迁移到入口 wrapper 并释放旧堆 TCB。普通 `Async_TaskCreate` 仍是堆 TCB。
 
 两边 heap 基线 `B`（控制任务）相同：N=1 时 144 B，N≥2 时 152 B。
 
@@ -143,9 +144,9 @@ async 帧 payload 和入口时共享栈水位；任务“深度”递归只增�
 | mismatch | 0 | 0 | — |
 
 - Async 每任务在 heap：TCB 40 + 帧 160 + 8 B header = 208 B；B+4×208=984 B；
-- AsyncFast 每任务帧在共享栈，TCB 也在共享栈（`AsyncFastTcbStorage` 32 B/任务）；
-  heap 只保留创建瞬间的 40 B 临时 TCB（首次进入时迁移并释放），链式逐个创建时
-  heap peak = B+40 = 192 B；结束后 current=B；
+- AsyncFast 每层帧在共享栈（协程宏中定义），TCB 在入口 wrapper 栈帧（`AsyncFastTcbStorage`
+  32 B/任务，每任务一次，嵌套层共享）；heap 只保留创建瞬间的 40 B 临时 TCB（任务开始时迁移并
+  释放），链式逐个创建时 heap peak = B+40 = 192 B；结束后 current=B；
 - heap 差 792 B = Async 4×(40+168) − Fast 瞬间 40 B；
 - AsyncFast 共享栈 872 B 包含 4 个任务帧 + 4 个 32 B 栈上 TCB；
 - 若 N 个 Fast 任务在运行前**一次性创建**，heap 峰值仍会出现 N 个临时 TCB（B+N×40），
@@ -202,8 +203,8 @@ worker 的本地数组/depth 递归只占用共享栈。
 
 结论：
 - 本模式一次性创建 N 个 Fast 任务后才运行：创建阶段仍会临时分配 N 个堆 TCB（40 B/个），
-  所以 heap peak 仍为 128+N×40（N=4 为 288 B）；任务首次进入后迁移到栈帧并释放旧堆 TCB，
-  稳态 heap current 回到 128 B；链式逐个创建时峰值仅 B+40（见 §4.0）；
+  所以 heap peak 仍为 128+N×40（N=4 为 288 B）；任务开始执行时迁移到入口 wrapper 栈帧并释放旧堆
+  TCB，稳态 heap current 回到 128 B；链式逐个创建时峰值仅 B+40（见 §4.0）；
 - AsyncFast 的 TCB 现在也在共享栈（每任务 +32 B 存储）；本模式一次只运行一个 Fast worker，
   所以 stack 只增 32 B（160→192）；N 个 Fast 同时嵌套挂起时栈随 N 增长（见 §4.0）；
 - Async 因每个挂起任务持有独立堆帧，heap 随 N/depth/size 增加；Async stack 也包含入口临时帧；
@@ -270,7 +271,7 @@ FreeRTOS 主栈 MSP 通过 painting（从当前 `_estack` 向下 16 KiB）测量
   FreeRTOS 的 worker 在 PSP 私有栈（内存来自 heap），主栈 MSP 只承载异常/ISR 88 B；
   因此 **160 vs 88 不是同一类 stack 对比**；FreeRTOS 的 worker 栈成本体现在 heap 中
   （N=4 默认 heap 中 worker 约 4×792 B：704 B 栈 + 约 88 B TCB/开销）。
-- Async 每个挂起任务持有精确大小的堆帧；AsyncFast 的 TCB 与帧都在共享栈，heap 仅创建瞬时临时 TCB；
+- Async 每个挂起任务持有精确大小的堆帧；AsyncFast 的 TCB 在入口 wrapper 栈帧、每层帧在共享栈，heap 仅创建瞬时临时 TCB；
   FreeRTOS 每个任务必须预留完整私有栈：N 增加时 heap 线性增加（N=4 5400 B，
   N=8 8568 B）。
 - 合计口径下（N=4 size64）：Async 1056 B，AsyncFast 480 B，FreeRTOS 5488 B；
@@ -299,8 +300,8 @@ N≥2 为 192 B）。
   - N 个 TCB：`N×40 B`；
   - N 个帧：payload `88 + TASK_SIZE`（Wait/guard 局部变量），另加 8 B 头；
   - 合计：`N×(40 + 88 + S + 8) = N×(136+S)`；
-- AsyncFast 批：TCB 也在共享栈（`AsyncFastTcbStorage` 32 B/任务），无持久 heap TCB/帧；
-  创建瞬间各有一个 40 B 临时堆 TCB，首次进入迁移后释放；创建是逐个进行的，
+- AsyncFast 批：TCB 在入口 wrapper 栈帧（`AsyncFastTcbStorage` 32 B/任务，每任务一次），
+  无持久 heap TCB/帧；创建瞬间各有一个 40 B 临时堆 TCB，任务开始时迁移后释放；创建是逐个进行的，
   所以 Fast 批的堆峰值只有 `B+40`，小于 Async 帧峰值；
 - 全部同时存活时：
   `peak = B + N×(136+S)`（TCB 项 `N×40` 已转移到 stack）；
@@ -316,7 +317,7 @@ N≥2 为 192 B）。
 | 1 | 184 | 184 | 384 / 384 | 352 / 352 | 0x2407FFD0 / 同 | 0 |
 | 2 | 192 | 192 | 592 / 592 | 536 / 536 | 0x2407FFD0 / 同 | 0 |
 | 4 | 192 | 192 | 992 / 992 | 904 / 904 | 0x2407FFD0 / 同 | 0 |
-| 8 | 192 | 192 | 1792 / 1792 | 1664 / 1664 | 0x2407FFD0 / 同 | 0 |
+| 8 | 192 | 192 | 1792 / 1792 | 1640 / 1640 | 0x2407FFD0 / 同 | 0 |
 
 其他参数（N=4）：
 
@@ -329,8 +330,8 @@ N≥2 为 192 B）。
 
 结果：
 
-- 全部 2N 个任务同时挂起；Async 帧/TCB 在 heap；AsyncFast 帧/TCB 在共享栈（每次创建有
-  40 B 临时堆 TCB，首次进入即释放）；
+- 全部 2N 个任务同时挂起；Async 帧/TCB 在 heap；AsyncFast 每层帧在共享栈、TCB 在入口 wrapper
+  栈帧（每次创建有 40 B 临时堆 TCB，任务开始即释放）；
 - 非 FIFO 执行：F0 在内层挂起期间运行并在日志中计数（每轮至少 1 次），且不能退出；
 - 交替退出后 `current == baseline`，没有 TCB/帧泄漏；
 - `stack_base` 前后一致，stack 高水位第 2 轮与第 1 轮完全一致，说明栈空间已恢复并可复用；

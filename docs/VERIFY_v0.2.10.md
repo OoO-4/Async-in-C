@@ -5,15 +5,19 @@
 
 ## 变更
 
-- `AsyncFast` 任务首次进入时，把创建时分配的临时堆 TCB 迁移到任务帧内的
-  `AsyncFastTcbStorage`（目标 32 B/任务），释放旧堆 TCB；TCB 与任务帧一起留在共享栈。
-- 退出时由 `____Async_CoroutineExitFast` 在函数帧回收前调用
-  `AsyncScheduler_ExitCurrentFastTask()` 完成调度器退出/切换，避免访问已回收的 TCB。
-- 配置项 `ASYNC_FAST_TCB_IN_STACK`（默认 1；置 0 可回到 v0.2.9 的堆 TCB 行为）。
+- 参考 v1 `Async_RunTaskFast` 的内存分层：新增 `Async_TaskCreateFast()`。
+  - **任务级/嵌套共享**：TCB 定义在快速任务的**入口 wrapper 栈帧**（`AsyncFastTaskStartup`
+    内 `AsyncFastTcbStorage`，每任务一次，目标 32 B），所有嵌套协程层共享；
+  - **每层协程独立**：`Async`/`AsyncFast` 协程宏只定义每层 `AsyncCoroutineScope`/帧；
+    Async 帧由宏入口按层 malloc，AsyncFast 帧留在共享栈；
+  - 普通 `Async_TaskCreate` 仍使用堆 TCB；`Async_TaskCreateStatic` 仍用调用者静态 TCB。
+- 快速任务创建时先分配临时堆 TCB；任务开始执行时，入口 wrapper 把它迁移到 wrapper 栈帧并
+  释放旧堆 TCB；退出由 `____Async_CoroutineExitFast` 在函数帧回收前调用
+  `AsyncScheduler_ExitCurrentFastTask()` 完成切换。
 - `AsyncTcb` 增加 `stack` 标志；`AsyncTcbStorage`/`AsyncFastTcbStorage` 容量由 static_assert 保证。
-- 限制：创建时仍需一个临时堆 TCB（首次进入后释放）；若一次性创建 N 个 Fast 任务再运行，
-  heap 峰值仍包含 N 个临时 TCB（B+N×40）。AsyncFast 必须以任务函数方式运行，不能直接当作
-  普通函数在别的任务里调用。
+- 限制：创建时仍需一个临时堆 TCB（任务开始时释放）；若一次性创建 N 个 Fast 任务再运行，
+  heap 峰值仍包含 N 个临时 TCB（B+N×40）。`Async_TaskCreateFast` 不能用于 Async 任务；
+  AsyncFast 必须以任务函数方式运行，不能直接当作普通函数在别的任务里调用。
 
 ## 同功能链式 A/B（N=4 size64 depth1）
 
@@ -33,7 +37,7 @@
 
 ## 同时挂起交替（N=4 size64）
 
-| 项 | v0.2.9（堆 TCB） | v0.2.10（栈 TCB） |
+| 项 | v0.2.9（堆 TCB） | v0.2.10（入口 wrapper TCB） |
 | --- | --- | --- |
 | peak / 理论 | 1152 / 1152 | 992 / 992 |
 | stack r1/r2 | 776 / 776 | 904 / 904 |
@@ -43,14 +47,14 @@
 理论更新为 `peak = B + N×(136+S)`（Fast TCB 不再占 heap）；栈包含 Fast 帧 + 32 B/TCB。
 N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 
-## TCM/ITCM（AsyncFast TCB 在栈，64 MHz，Cache 关/开）
+## TCM/ITCM（快速任务 TCB 在入口 wrapper 栈帧，64 MHz，Cache 关/开）
 
 | 配置 | Yield | Async 帧 | 嵌套跳板 | 维护（开） |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 225/69 | 415/144 | 1956/770 | 91 |
-| ITCM 代码 + AXI 栈/静态 | 147/70 | 316/131 | 1243/744 | 92 |
-| ITCM 代码 + DTCM 栈 | 112/73 | 213/127 | 1012/750 | 0 |
-| ITCM 代码 + DTCM 栈/静态 | 74/73 | 127/127 | 746/746 | 0 |
+| AXI 代码 + AXI 栈/静态 | 237/69 | 425/144 | 1893/770 | 92 |
+| ITCM 代码 + AXI 栈/静态 | 149/69 | 316/131 | 1226/747 | 92 |
+| ITCM 代码 + DTCM 栈 | 113/72 | 213/127 | 1010/745 | 0 |
+| ITCM 代码 + DTCM 栈/静态 | 72/72 | 127/127 | 741/761 | 0 |
 
 ## 回归
 
@@ -59,7 +63,7 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 | host 单测 | 219 checks, 0 failed |
 | GCC 编译矩阵 | 35/35 |
 | Zig/clang 编译矩阵 | 30/30 |
-| QEMU an385_lib | PASS，failures=0 loops=60（fast 嵌套/外内运行/乱序退出；新增静态 TCB+AsyncFast 迁移） |
+| QEMU an385_lib | PASS，failures=0 loops=60（fast 嵌套/外内运行/乱序退出；静态 TCB+AsyncFast、普通创建 AsyncFast 堆 TCB 回退） |
 | H750 链式 A/B | 全矩阵 PASS，mismatch=0 |
 | H750 同时挂起交替 | PASS，mismatch=0 |
 | H750 RAM Fast | PASS；stack +32 B，heap 峰值仍含创建阶段临时 TCB |

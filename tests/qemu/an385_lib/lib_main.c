@@ -190,6 +190,7 @@ static volatile uint32_t g_b_loops;
 static volatile uint32_t g_fast_runs;
 static volatile uint32_t g_static_runs;
 static volatile uint32_t g_fast_static_runs;
+static volatile uint32_t g_fast_heap_runs;
 static volatile uint32_t g_mig_steps;
 static volatile uint32_t g_notify_hits;
 static volatile uint32_t g_notifier_started;
@@ -241,6 +242,12 @@ AsyncEnd
 AsyncFast(void, task_fast_static, (void))
 {
     ++g_fast_static_runs;
+}
+AsyncEnd
+
+AsyncFast(void, task_fast_heap, (void))
+{
+    ++g_fast_heap_runs;
 }
 AsyncEnd
 
@@ -298,7 +305,7 @@ AsyncFast(void, task_fast_outer, (void))
 {
     g_fast_outer_started = 1;
     volatile uint32_t guard = 0xC0DEC0DEu;
-    (void)Async_TaskCreate(task_fast_inner);
+    (void)Async_TaskCreateFast(task_fast_inner);
     /* 内层挂起期间外层可以运行，但必须等内层退出后才能返回。 */
     while (!g_fast_inner_done) {
         ++g_fast_outer_early;
@@ -390,7 +397,7 @@ Async(void, runner, (void))
     check(g_a_loops == 30 && g_b_loops == 30, "tasks finished", g_a_loops + g_b_loops);
 
     /* 5) 栈帧协程 */
-    check(Async_TaskCreate(task_fast) == ASYNC_OK, "create fast task", 1);
+    check(Async_TaskCreateFast(task_fast) == ASYNC_OK, "create fast task", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_fast_runs == 1, "asyncFast ran", g_fast_runs);
 
@@ -405,8 +412,13 @@ Async(void, runner, (void))
     Async_WaitFor(&g_wait_timeout, Async_Ms(1));
     check(g_fast_static_runs == 1, "fast static TCB ran", g_fast_static_runs);
 
+    /* 6.6) 普通 Async_TaskCreate 创建 AsyncFast：兼容堆 TCB 路径 */
+    check(Async_TaskCreate(task_fast_heap) == ASYNC_OK, "create fast heap", 1);
+    Async_WaitFor(&g_wait_timeout, Async_Ms(1));
+    check(g_fast_heap_runs == 1, "fast heap TCB ran", g_fast_heap_runs);
+
     /* 7) asyncFast 嵌套：inner 存活时 outer 可运行但不能退出 */
-    check(Async_TaskCreate(task_fast_outer) == ASYNC_OK, "create fast outer", 1);
+    check(Async_TaskCreateFast(task_fast_outer) == ASYNC_OK, "create fast outer", 1);
     Async_WaitFor(&g_wait_timeout, Async_Ms(10));
     check(g_fast_outer_started == 1, "fast outer started", g_fast_outer_started);
     check(g_fast_inner_started == 1 && g_fast_inner_yields == 3 && g_fast_inner_done == 1,

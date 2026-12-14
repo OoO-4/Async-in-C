@@ -247,7 +247,7 @@ Async(void, measure_tramp, (uint32_t pass))
     g_tramp_maint = 0u;
     AsyncSubject_Init(&g_tramp_subject, NULL);
 
-    (void)Async_TaskCreate(fast_tramp);
+    (void)Async_TaskCreateFast(fast_tramp);
     (void)Async_TaskCreate(notifier_tramp);
     Async_WaitFor(&g_wait_timeout, Async_Ms(20));
 
@@ -260,7 +260,7 @@ AsyncEnd
 
 static void measure_pass(uint32_t pass)
 {
-    (void)Async_TaskCreate(fast_peer);
+    (void)Async_TaskCreateFast(fast_peer);
     g_fast_stop = 0u;
     g_result.tramp_status[pass] = 1u;
     measure_fast_yield(&g_result.fast_yield[pass]);

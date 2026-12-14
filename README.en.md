@@ -34,8 +34,9 @@ It is still an experimental project — review §7/§8 limitations before produc
 - **`AsyncFast` = shared stack, no transfer**: entry records the shared-stack position and lowers
   the boundary; suspended frames stay on the shared stack. Entry/exit order is inner-first;
   internal suspend/run/block may interleave. The fast TCB is also migrated into the task frame on
-first entry (`ASYNC_FAST_TCB_IN_STACK=1`, default; 32 B on target) and the old heap TCB is freed;
-a temporary heap TCB still exists at creation. Non-top fast tasks are no longer deferred: the
+entry wrapper frame (`Async_TaskCreateFast`; once per task, 32 B on target), shared by all nested
+coroutine layers; each layer's scope/frame is still defined by the coroutine macro. A temporary
+heap TCB still exists at creation and is freed when the task starts. Non-top fast tasks are no longer deferred: the
   exit path checks `fast_top` and rejects an outer task returning before its inner frames.
 - **No IRQ masking / hardware atomics**: ISR side only sets software flags/pushes a lock-free
   wake ring; lists/timers/run queue are manipulated in task context.
@@ -45,10 +46,10 @@ a temporary heap TCB still exists at creation. Non-top fast tasks are no longer 
 
 | Operation | Heap | Frame copy | Notes |
 | --- | --- | --- | --- |
-| Task creation | Async: small TCB; AsyncFast: temporary TCB | no | no fixed task stack; fast TCB moves to stack on first entry |
+| Task creation | Async: small TCB; AsyncFast: `Async_TaskCreateFast` temporary TCB | no | no fixed task stack; fast TCB lives in entry wrapper frame |
 | `Async` entry | malloc actual frame size | one exact copy | nested async functions migrate their own frames |
 | `Async` exit | free | one exact copy back | restore original stack position |
-| `AsyncFast` entry/exit | first entry frees temp TCB; none after | no | shared stack, LIFO; 32 B TCB in frame |
+| `AsyncFast` entry/exit | task start frees temp TCB; none after | no | shared stack, LIFO; TCB in entry wrapper frame (once per task) |
 | Task switch / Yield | no | no | save/restore FP/PC/SP, O(1) |
 | Wait suspend / notify wake | no | no | O(1) list ops; ISR wake ring |
 | Timed / combined wait | no | no | O(1) unordered insert + on-demand merge sort |
@@ -190,10 +191,10 @@ Most hardware benchmarks are RAM-loaded; `examples/bench/h750_flash` programs in
 
 | Configuration | Fast Yield | Async entry+exit | Nested trampoline | Maintain |
 | --- | --- | --- | --- | --- |
-| AXI code + AXI stack/static | 225 / 69 | 415 / 144 | 1956 / 770 | 0 / 91 |
-| ITCM code + AXI stack/static | 147 / 70 | 316 / 131 | 1243 / 744 | 0 / 92 |
-| ITCM code + DTCM stack | 112 / 73 | 213 / 127 | 1012 / 750 | 0 / 0 |
-| ITCM code + DTCM stack/static | 74 / 73 | 127 / 127 | 746 / 746 | 0 / 0 |
+| AXI code + AXI stack/static | 237 / 69 | 425 / 144 | 1893 / 770 | 0 / 92 |
+| ITCM code + AXI stack/static | 149 / 69 | 316 / 131 | 1226 / 747 | 0 / 92 |
+| ITCM code + DTCM stack | 113 / 72 | 213 / 127 | 1010 / 745 | 0 / 0 |
+| ITCM code + DTCM stack/static | 72 / 72 | 127 / 127 | 741 / 761 | 0 / 0 |
 
 ### 5.5 Old vs new timer queue (isolated firmware, 32 nodes, 8 reps)
 
@@ -230,8 +231,11 @@ fractional time; otherwise fall back to the newest tick start (<1 ms, never back
 6. No priorities/tickless/semaphores, no CI/static analysis; `legacy/` pending cleanup;
 8. TCM/ITCM capacity is limited (DTCM 128 KiB, ITCM 64 KiB); moving statics/heap to DTCM or
    code to ITCM requires stack/data budget checks (~66 KiB .bss and ~5.3 KiB code here);
-9. AsyncFast TCB-on-stack adds 32 B stack per nested fast task; creation still needs a temporary
-   heap TCB (freed on first entry), and AsyncFast must be run as a task entry, not called directly;
+9. Fast tasks created with `Async_TaskCreateFast` place the TCB in an entry wrapper stack frame
+   (once per task; 32 B TCB + wrapper frame); creation still needs a temporary heap TCB (freed when
+   the task starts), N fast tasks created upfront still show N temporary TCBs in heap peak; use
+   `Async_TaskCreate` for heap TCB or `Async_TaskCreateStatic` for static TCB; AsyncFast must run
+   as a task entry, not called directly;
 7. The old `examples/STM32H750VBTX` example still uses the v1 API.
 
 ## 8. Development and testing

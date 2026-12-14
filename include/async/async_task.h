@@ -3,7 +3,7 @@
  * @brief 任务与调度器生命周期。
  *
  * 协作式调度：任务只在显式调用等待 / Yield 接口时切换；任务函数返回即任务结束。
- * 推荐使用 ASYNC_TASK / ASYNC_TASK_FAST 宏（见 async_coroutine.h）定义任务。
+ * 任务函数使用 Async / AsyncFast 宏（见 async_coroutine.h）定义。
  */
 #ifndef ASYNC_TASK_H
 #define ASYNC_TASK_H
@@ -24,6 +24,20 @@ void Async_Start(AsyncTaskFn entry) __attribute__((noreturn));
  * @note 仅任务上下文调用；需要 ASYNC_ENABLE_HEAP。
  */
 AsyncStatus Async_TaskCreate(AsyncTaskFn fn);
+
+/**
+ * @brief 创建 AsyncFast 快速任务：TCB 在该任务的入口 wrapper 栈帧中定义（每任务一次）。
+ *
+ * 对应 v1 的 `Async_RunTaskFast`：入口 wrapper 帧持有 TCB，所有嵌套协程层共享；
+ * 每层协程作用域/帧仍由协程宏独立定义。创建时需要一个临时堆 TCB，任务开始执行时
+ * 迁移到入口 wrapper 帧并释放旧堆 TCB。`fn` 应为 AsyncFast 任务函数（或普通返回函数）；
+ * 不要用于 Async 任务（Async 入口会把入口 wrapper 帧迁移到堆）。
+ *
+ * @param fn 任务函数
+ * @retval ASYNC_OK / ASYNC_ERR_NOMEM / ASYNC_ERR_STATE
+ * @note 仅任务上下文调用；需要 ASYNC_ENABLE_HEAP。
+ */
+AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn);
 
 /**
  * @brief 用调用者提供的静态 TCB 存储创建任务（无堆 TCB；async 帧仍按需堆分配）。

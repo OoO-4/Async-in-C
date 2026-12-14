@@ -115,7 +115,7 @@ powershell -File tests\compile\matrix.ps1
       - `index`=0 为挂起前初始检查，1..N 为对应 Subject 触发；多条件等待对 `index` 用 switch-case 可生成 O(1) 跳转表
       - 用户上下文改为整型 `size_t user`（可存指针）；`Async_Notify` 按观察者在 waitable 中的序号传 index
 - [x] **静态 TCB 接口修正**：公开 `AsyncTcbStorage`（8 字）替代不可用的不完整类型参数；
-      `Async_TaskCreateStatic(AsyncTcbStorage*, fn)`，内部 `_Static_assert` 校验 TCB 容量；移除无实现的 `Async_TaskCreateFast`
+      `Async_TaskCreateStatic(AsyncTcbStorage*, fn)`，内部 `_Static_assert` 校验 TCB 容量；移除无实现的 `Async_TaskCreateFast`（v0.2.10 已按 v1 语义补实现，见下）
 - [x] 尝试 v2 库级 QEMU 运行测试（临时 tests/qemu/an385_lib）：构建成功，但发现 **clang -Os/-O0 对协程局部变量使用 SP 相对寻址**，
       帧迁移后局部变量失效，QEMU 中进入 HardFault。结论：需 arm-none-eabi-gcc 或“每协程独立栈 + 切换保存/恢复 SP”设计；
       实验目录已移除，限制写入 README §7 / TOOLS §4
@@ -420,14 +420,15 @@ powershell -File tests\compile\matrix.ps1
 
 ## 2026-12-14 21:35–22:00（v0.2.10：AsyncFast TCB 进共享栈）
 
-- [x] 首次进入 AsyncFast 时把临时堆 TCB 迁移到任务帧内 `AsyncFastTcbStorage`（32 B/任务），
-      释放旧堆 TCB；`AsyncTcb` 增加 `stack` 标志；配置 `ASYNC_FAST_TCB_IN_STACK` 默认 1。
-- [x] 退出在 `____Async_CoroutineExitFast` cleanup 中调用 `AsyncScheduler_ExitCurrentFastTask`，
-      避免 TaskExit 访问已回收的栈帧；QEMU 嵌套/乱序退出全部 PASS。
+- [x] 参考 v1 `Async_RunTaskFast`：新增 `Async_TaskCreateFast()`，任务级 TCB 定义在入口 wrapper
+      栈帧（每任务一次，32 B），嵌套协程层共享；协程宏只定义每层 scope/帧（Async 帧仍按层 malloc）。
+      普通 `Async_TaskCreate` 保持堆 TCB；`Async_TaskCreateStatic` 保持静态 TCB。
+- [x] 任务开始时把临时堆 TCB 迁移到入口 wrapper 并释放；退出在 cleanup 中调用
+      `AsyncScheduler_ExitCurrentFastTask`，避免 TaskExit 访问已回收的栈帧；QEMU 嵌套/乱序退出 PASS。
 - [x] 链式 A/B：N=4 size64 Async heap 984/stack 176；AsyncFast heap 192/stack 872；
       N=1..8 AsyncFast heap 184/192/192/192、stack 296/488/872/1640；全部 mismatch=0。
 - [x] 交替：peak 992、stack 904、mismatch=0；理论改为 `peak=B+N×(136+S)`。
-- [x] TCM/ITCM 重跑：AXI 225/415/1956；ITCM+DTCM+static 74/127/746。
+- [x] TCM/ITCM 重跑：AXI 237/425/1893；ITCM+DTCM+static 72/127/741。
 - [x] host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash PASS；v0.2.9 已推送，v0.2.10 本地。
 - 限制：创建瞬间仍分配临时堆 TCB；一次性创建 N 个 Fast 时 heap 峰值仍含 N 个临时 TCB；
-  AsyncFast 需作为任务函数运行，不能直接当普通函数调用。
+  FastCreate 不能用于 Async 任务；AsyncFast 需作为任务函数运行，不能直接当普通函数调用。

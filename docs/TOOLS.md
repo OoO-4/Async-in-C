@@ -595,13 +595,14 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 
 ## 19. v0.2.10 AsyncFast TCB 进栈（2026-12-14）
 
-- `ASYNC_FAST_TCB_IN_STACK=1`（默认）：首次进入 AsyncFast 时把临时堆 TCB 迁移到任务帧内
-  `AsyncFastTcbStorage`（32 B/任务），释放旧堆 TCB；退出在 cleanup 中切走。
-- 配置置 0 可回到 v0.2.9 堆 TCB 行为。
+- 参考 v1 `Async_RunTaskFast`：`Async_TaskCreateFast()` 的任务入口 wrapper 栈帧定义 TCB
+  （每任务一次，32 B），所有嵌套协程层共享；协程宏只定义每层作用域/帧。
+- 任务开始时把临时堆 TCB 迁移到入口 wrapper 并释放；退出在 cleanup 中切走。
+- 普通 `Async_TaskCreate` 仍为堆 TCB；`Async_TaskCreateStatic` 仍为静态 TCB。
 - 同功能链式 A/B：N=4 size64 Async heap peak 984 / stack 176；AsyncFast heap peak 192 /
   stack 872；AsyncFast heap 只保留创建瞬间 40 B 临时 TCB，帧与 TCB 均在栈。
 - 同时挂起交替：peak 992、stack 904、mismatch=0（理论 `B+N×(136+S)`）。
-- TCM/ITCM 重跑：AXI 225/415/1956；ITCM+DTCM+static 74/127/746（Cache 关/开，Yield/帧/跳板）。
+- TCM/ITCM 重跑：AXI 237/425/1893；ITCM+DTCM+static 72/127/741（Cache 关/开，Yield/帧/跳板）。
 - 回归：host 219、GCC 35/35、Zig 30/30、QEMU lib、Flash 均 PASS。
 - 限制：创建瞬间仍分配临时堆 TCB；N 个 Fast 任务一次性创建时 heap 峰值仍含 N 个临时 TCB；
-  AsyncFast 需以任务函数方式运行。
+  FastCreate 不能用于 Async 任务；AsyncFast 需以任务函数方式运行。

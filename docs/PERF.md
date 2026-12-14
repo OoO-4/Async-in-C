@@ -140,8 +140,9 @@ Async 与 FreeRTOS 均完成 480 MHz 测试，v0.2.10 说明见 `docs/VERIFY_v0.
 
 ## 11. v0.2.10：AsyncFast TCB 进栈
 
-- 任务首次进入 AsyncFast：临时堆 TCB 迁移到任务帧内，旧堆 TCB 释放；退出在 cleanup 中
-  切换到调度器，TCB 随任务帧回收。
+- 参考 v1：`Async_TaskCreateFast` 的快速任务在入口 wrapper 栈帧定义 TCB（每任务一次，
+  32 B），所有嵌套协程层共享；协程宏只定义每层作用域/帧；任务开始时释放临时堆 TCB。
+  退出在 cleanup 中切换到调度器，TCB 随入口 wrapper 帧回收。
 - 同功能链式 A/B（N=4 size64）：Async heap peak 984/stack 176；AsyncFast heap 192/stack 872；
   AsyncFast 的 TCB（32 B）与帧都在栈，heap 仅瞬时 40 B 临时 TCB。
 - N=1..8：Async heap 352→1816、stack 176；AsyncFast heap 184/192、stack 296→1640。

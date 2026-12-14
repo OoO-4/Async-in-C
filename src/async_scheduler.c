@@ -206,6 +206,7 @@ static void AsyncScheduler_DrainWakeQueue(void)
 /* ---------------- 任务创建/结束 ---------------- */
 
 static void AsyncTaskStartup(void) __attribute__((noreturn));
+static void AsyncFastTaskStartup(void) __attribute__((noreturn));
 static void AsyncTaskStartup(void)
 {
     AsyncTaskFn fn = async_kernel.running->fn;
@@ -264,6 +265,31 @@ AsyncStatus Async_TaskCreateStatic(AsyncTcbStorage *storage, AsyncTaskFn fn)
     return AsyncTaskAdmit(tcb);
 }
 
+AsyncStatus Async_TaskCreateFast(AsyncTaskFn fn)
+{
+#if ASYNC_ENABLE_HEAP
+    if (!fn) {
+        return ASYNC_ERR_PARAM;
+    }
+    AsyncTcb *tcb = (AsyncTcb *)malloc(sizeof(*tcb));
+    if (!tcb) {
+        return ASYNC_ERR_NOMEM;
+    }
+    tcb->next = tcb->prev = tcb;
+    tcb->fn = fn;
+    tcb->heap = 1;
+    tcb->stack = 0;
+    tcb->frame = 0;
+    tcb->fast = NULL;
+    tcb->pc = (void *)((uintptr_t)(void (*)(void))&AsyncFastTaskStartup | 1u);
+    tcb->sp = async_kernel.stack_base;
+    return AsyncTaskAdmit(tcb);
+#else
+    (void)fn;
+    return ASYNC_ERR_STATE;
+#endif
+}
+
 static void AsyncScheduler_TaskExit(void)
 {
     AsyncTcb *self = async_kernel.running;
@@ -282,6 +308,46 @@ static void AsyncScheduler_TaskExit(void)
 void AsyncScheduler_ExitCurrentFastTask(void)
 {
     AsyncScheduler_TaskExit();
+}
+
+_Static_assert(sizeof(AsyncTcb) <= sizeof(AsyncFastTcbStorage),
+               "AsyncFastTcbStorage is too small");
+
+/* 快速任务入口 wrapper：TCB 定义在本函数栈帧（每任务一次），所有嵌套协程层共享；
+ * 协程宏只定义每层作用域/帧。首次调度时把创建阶段的临时堆 TCB 迁移到栈帧并释放。 */
+static AsyncTcb *AsyncScheduler_MigrateCurrentTcb(AsyncFastTcbStorage *storage)
+{
+    AsyncTcb *old = async_kernel.running;
+    AsyncTcb *nw = (AsyncTcb *)(void *)storage;
+    *nw = *old;
+    nw->heap = 0;
+    nw->stack = 1;
+    if (old->next == old) {
+        nw->next = nw;
+        nw->prev = nw;
+    } else {
+        AsyncTcb *nx = old->next;
+        AsyncTcb *pv = old->prev;
+        nw->next = nx;
+        nw->prev = pv;
+        nx->prev = nw;
+        pv->next = nw;
+    }
+    async_kernel.running = nw;
+    if (old->heap) {
+        free(old);
+    }
+    return nw;
+}
+
+static void AsyncFastTaskStartup(void) __attribute__((noreturn));
+static void AsyncFastTaskStartup(void)
+{
+    AsyncFastTcbStorage tcb_storage __attribute__((aligned(8)));
+    (void)AsyncScheduler_MigrateCurrentTcb(&tcb_storage);
+    AsyncTaskFn fn = async_kernel.running->fn;
+    fn();
+    AsyncScheduler_ExitCurrentFastTask();
 }
 
 void AsyncScheduler_YieldCurrent(void)

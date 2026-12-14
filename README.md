@@ -30,8 +30,9 @@
   退出时把帧拷回原栈位置、释放并恢复 FP/SP。多个挂起的 `Async` 各持有自己的堆帧，
   不需要任务私有固定栈，减少过大/过小分配；
 - **AsyncFast = 共享栈、不迁移**：入口记录共享栈位置并下移栈边界；挂起时帧留在共享栈；
-  TCB 也在首次进入时迁移到任务帧内（`ASYNC_FAST_TCB_IN_STACK=1` 默认，目标 32 B/任务），
-  旧堆 TCB 释放；创建瞬间仍有一个临时堆 TCB；
+  快速任务由 `Async_TaskCreateFast` 创建：TCB 定义在任务入口 wrapper 栈帧中（每任务一次，
+  32 B/任务），所有嵌套协程层共享；每层作用域/帧由协程宏独立定义；创建瞬间仍有一个临时堆 TCB，
+  任务开始执行时迁移并释放；普通 `Async_TaskCreate` 仍用堆 TCB；
   进入/退出顺序要求 **后进入先返回**；内部挂起、执行、阻塞可交错，只在退出时检查 `fast_top`，不再暂缓外层 fast 运行；退出检查防止外层提前返回覆盖内层。
 - **无中断禁用/无硬件原子**：中断侧只置软件标志/推无锁唤醒环；链表、定时器、运行队列
   都在任务上下文操作；
@@ -42,10 +43,10 @@
 
 | 操作 | 堆分配 | 栈拷贝 | 说明 |
 | --- | --- | --- | --- |
-| 任务创建 | Async：TCB（小）；AsyncFast：临时 TCB | 无 | 不再分配固定任务栈；AsyncFast TCB 首次进入后迁到栈 |
+| 任务创建 | Async：TCB（小）；AsyncFast：`Async_TaskCreateFast` 临时 TCB | 无 | 不再分配固定任务栈；快速任务 TCB 位于入口 wrapper 栈帧 |
 | `Async` 函数入口 | malloc 实际帧大小 | 一次精确拷贝 | 嵌套 async 函数也各自迁移自己的帧 |
 | `Async` 函数退出 | free | 一次精确拷回 | 恢复到入口原栈位置 |
-| `AsyncFast` 入口/退出 | 首次进入释放临时 TCB；之后无 | 无 | 共享栈，要求 LIFO；TCB 32 B 在栈帧内 |
+| `AsyncFast` 入口/退出 | 任务开始执行时释放临时 TCB；之后无 | 无 | 共享栈，要求 LIFO；TCB 在入口 wrapper 栈帧（每任务一次） |
 | 任务切换/Yield | 无 | 无 | 保存/恢复 FP、PC、SP，O(1) |
 | 等待挂起/Notify 唤醒 | 无 | 无 | 链表 O(1)；ISR 推唤醒环 |
 | 延时/组合等待 | 无 | 无 | 无序表 O(1) 插入 + 按需归并排序 |
@@ -74,7 +75,7 @@ legacy/          v1 实现（参考用，待移除）
 - **Zig/clang 只能编译，不能运行 `Async` 帧迁移路径**（见 §8）：帧迁移要求局部变量按 r7
   帧指针寻址，clang/Zig 不提供该保证；
 - `AsyncFast` 不迁移帧，但仍建议用 GCC 验证；
-- `Async_TaskCreate` 只需提供 `malloc/free`；`Async_TaskCreateStatic` 只需静态 TCB 存储，
+- `Async_TaskCreate` 只需提供 `malloc/free`；`Async_TaskCreateFast` 在入口 wrapper 栈帧放 TCB；`Async_TaskCreateStatic` 只需静态 TCB 存储，
   不再需要私有栈。
 
 ```c
@@ -120,7 +121,7 @@ Async_TaskCreateStatic(&tcb, task_fn);
 
 | 分组 | 接口 |
 | --- | --- |
-| 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic`、`Async_GetDebugInfo` |
+| 启动/调度 | `Async_Start`、`Async_TaskCreate`、`Async_TaskCreateFast`、`Async_TaskCreateStatic`、`Async_LoopHook`、`Async_IdleHook`、`Async_Panic`、`Async_GetDebugInfo` |
 | 协程 | `Async`/`AsyncFast`/`AsyncEnd`、`Async_Yield`、`Async_YieldMigrate` |
 | 等待/通知 | `AsyncSubject_Init`、`Async_Notify`、`Async_WaitInstall`、`Async_Wait`、`Async_WaitAt`、`Async_WaitFor`、`Async_WaitUninstall` |
 | 时间 | `Async_SetTimebase`、`Async_Now`、`Async_NowBase`/`Async_TimeRecord`、`Async_Decode`、`Async_TimeDecodeSample`、`Async_Ms`、`Async_Us`、`Async_TimeGetStats` |
@@ -237,14 +238,14 @@ FreeRTOS 的 peer/worker 与 bench 使用相同优先级（2），否则 `taskYI
 
 | 配置 | 快速 Yield | Async 入口+出口 | 嵌套跳板 | 跳板维护 |
 | --- | --- | --- | --- | --- |
-| AXI 代码 + AXI 栈/静态 | 225 / 69 | 415 / 144 | 1956 / 770 | 0 / 91 |
-| ITCM 代码 + AXI 栈/静态 | 147 / 70 | 316 / 131 | 1243 / 744 | 0 / 92 |
-| ITCM 代码 + DTCM 栈（静态 AXI） | 112 / 73 | 213 / 127 | 1012 / 750 | 0 / 0 |
-| ITCM 代码 + DTCM 栈/静态 TCM | 74 / 73 | 127 / 127 | 746 / 746 | 0 / 0 |
+| AXI 代码 + AXI 栈/静态 | 237 / 69 | 425 / 144 | 1893 / 770 | 0 / 92 |
+| ITCM 代码 + AXI 栈/静态 | 149 / 69 | 316 / 131 | 1226 / 747 | 0 / 92 |
+| ITCM 代码 + DTCM 栈（静态 AXI） | 113 / 72 | 213 / 127 | 1010 / 745 | 0 / 0 |
+| ITCM 代码 + DTCM 栈/静态 TCM | 72 / 72 | 127 / 127 | 741 / 761 | 0 / 0 |
 
 代码/向量放 ITCM 后 Cache 关收益最大；全部 TCM（ITCM 代码 + DTCM 数据/栈）时 Cache 开/关基本一致。
-DTCM 栈单独测试：Cache 关 198/337/1721，Cache 开 72/141/776；静态变量/heap 也搬 DTCM 后
-Cache 关 171/269/1470。详见 `examples/bench/h750_stack/RESULT.md`（AsyncFast TCB 在栈上）。
+DTCM 栈单独测试：Cache 关 205/327/1907，Cache 开 72/141/768；静态变量/heap 也搬 DTCM 后
+Cache 关 166/246/1428。详见 `examples/bench/h750_stack/RESULT.md`（快速任务 TCB 在入口 wrapper 栈帧）。
 
 ### 6.6 新旧软件定时器队列（独立固件，32 节点，8 轮平均）
 
@@ -286,14 +287,19 @@ Cache 开对旧/新队列都更快；旧集成基准中的异常已由独立固�
    建议把真正需要挂起的逻辑集中在任务函数的一层 async 中；
 3. `AsyncFast` 要求进入/退出顺序 **后进先出**：内层 fast 未退出时外层 fast 可以运行/挂起/阻塞，但不能返回；
    等待关系必须保证内层最终能退出，否则会死锁（共享栈模型的固有限制）；系统任务也使用当前 stack_base，
-   不会覆盖挂起的 fast 帧；TCB 在栈上后，嵌套 Fast 任务每任务额外占 32 B 栈，需计入栈预算；
-   AsyncFast 必须以任务函数方式运行，不能直接当普通函数调用；
+   不会覆盖挂起的 fast 帧；快速任务的 TCB 在入口 wrapper 栈帧中（每任务一次，嵌套层共享），
+   每个快速任务额外占 32 B TCB + wrapper 栈空间，需计入栈预算；只有用 `Async_TaskCreateFast`
+   创建的任务才启用入口 wrapper TCB，普通 `Async_TaskCreate` 仍为堆 TCB；AsyncFast 必须以任务函数
+   方式运行，不能直接当普通函数调用；
 4. 当前无栈帧溢出/水位检测；`Async` 帧大小由入口时的实际栈用量决定；
 5. 静态任务 API 已变为 `Async_TaskCreateStatic(storage, fn)`，不再接收私有栈；
 6. 无优先级、tickless、信号量等原语；无 CI/静态分析；`legacy/` 待清理；
 7. 旧 `examples/STM32H750VBTX` 仍为 v1 接口；
 8. TCM/ITCM 容量受限（DTCM 128 KiB、ITCM 64 KiB）；把静态变量/heap 放 DTCM 或代码放 ITCM
-   需自行核算栈/数据余量（本测试 `.bss` 约 66 KiB、代码约 5.3 KiB）。
+   需自行核算栈/数据余量（本测试 `.bss` 约 66 KiB、代码约 5.3 KiB）；
+9. `Async_TaskCreateFast` 创建时仍需一个临时堆 TCB，任务开始执行时迁移到入口 wrapper 并释放；
+   若一次性创建 N 个快速任务再运行，heap 峰值仍含 N 个临时 TCB；该接口不能用于 Async 任务
+   （Async 入口会把入口 wrapper 帧迁移到堆）。
 
 ## 9. 开发与测试
 
