@@ -585,7 +585,7 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   - 新队列：插入 94/29、删除 647/245、到期 45/18、NextDeadline 52/19（Cache 关/开）；
   - Cache 开对两者都更快；旧集成“Cache 开慢 5–6 倍”异常关闭。
 - Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
-- 图解：`docs/DIAGRAMS.md`（实测内存快照/任务时间轴/无堆/API 选择）；重新生成：`python tools/gen_diagrams.py`。
+- 图解：`docs/DIAGRAMS.md`（蛇形实测内存快照/任务时间轴/无堆/API 选择）；重新生成：`python tools/gen_diagrams.py`。
 - 实测快照：`examples/bench/h750_memflow/run.ps1`（Async/Fast 各 S0–S12）；数据见 `RESULT.md`。
 - 回归修复：嵌套 fast 内层退出不再结束任务；`TaskExit` 先 `PrepareSwitch(next)`，control SP 回 `stack_base`。
 - 同负载占用 `examples/bench/footprint`：Async text 3572 B vs FreeRTOS 3740 B；

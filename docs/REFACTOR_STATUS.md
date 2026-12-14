@@ -473,3 +473,14 @@ powershell -File tests\compile\matrix.ps1
       README/EN/DIAGRAMS/TOOLS 更新；旧图删除。
 - [x] 回归：QEMU heap/noheap、host 219、GCC 35/35、Zig 30/30；链式/交替数据不变；
       ST-LINK 偶发 USB 错误，TCM 部分组合需以最新重跑为准。
+
+
+## 2026-12-14 23:40（参考示例 drawio 重绘内存模型图）
+
+- [x] 参考 `内存模型说明图——示例.drawio` 的**双行蛇形快照**布局重绘 `memory-snapshots.svg`：
+      上排 S0→S8 进入/调用→，右侧下移到 S9，下排 S9→S12 返回/退出←；
+      每列左=Heap、右=Shared Stack；Async/Fast 各一组；橙色 TCB、绿色 Async 堆帧、蓝色 Fast 栈帧、
+      紫色普通 helper/静态 system TCB、灰色 main/start；S4 临时 TCB 虚线。
+- [x] 按 h750_memflow 实测 S0–S12 填入 SP、heap、TCB、调用链；S3 同 S2、S6 同 S5 不重复；
+      S10 为挂起前快照；S0–S12 完整地址表仍在 `examples/bench/h750_memflow/RESULT.md`。
+- [x] README/EN/DIAGRAMS 更新读图说明；`python tools/gen_diagrams.py` 重新生成；SVG XML 校验通过。

@@ -62,6 +62,11 @@
 Async / AsyncFast；`inner` 在 helper 返回后 `Async_Yield()` 一次；S0–S12 采集 SP/FP、
 stack_base、heap current/peak、TCB。N=1、size64；实测 `mismatch=0`、`CFSR=0`。
 
+图采用参考示例的**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后，下排
+S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
+紫=普通 helper/静态 system TCB、灰=main/start。S3 同 S2、S6 同 S5（仅调用前）未重复画；
+S10 是 inner 即将挂起前的快照。
+
 | 项 | Async | AsyncFast |
 | --- | --- | --- |
 | control 基线 | TCB 40 + 帧 72（块 80）= 120 B | 同左（control 仍是 Async） |

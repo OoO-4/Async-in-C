@@ -13,17 +13,24 @@ python tools\gen_diagrams.py
 
 ## 图例
 
-| 颜色 | 区域/对象 |
+| 颜色/标记 | 区域/对象 |
 | --- | --- |
-| 橙色 | AXI SRAM Heap / TCB / 临时 bootstrap |
-| 绿色 | Async 帧（位于 heap）或普通 helper 帧 |
-| 蓝色 | 共享栈（MSP）/ AsyncFast 入口 wrapper TCB 与帧 |
-| 紫色 | 静态 BSS（`async_kernel`、system TCB；无堆时 bootstrap/静态 TCB） |
-| 浅灰 | 启动/main 栈、辅助说明 |
+| 橙色 | Heap TCB；S4 虚线=临时 TCB |
+| 绿色 | Async 堆帧（outer/inner 等） |
+| 蓝色 | AsyncFast 共享栈帧（outer/inner/wrapper TCB） |
+| 紫色 | 普通 helper 栈帧；静态 BSS（`async_kernel`、system TCB；无堆时 bootstrap/静态 TCB） |
+| 灰色 | main/start 共享栈帧 |
+| 左/右列 | 每列左=Heap，右=Shared Stack |
 
 ## 1. 实测内存快照（Async vs AsyncFast）
 
 ![实测内存快照](images/memory-snapshots.svg)
+
+按参考示例的**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后下排
+S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
+紫=普通 helper/静态 system TCB、灰=main/start。S3 与 S2 相同、S6 与 S5 相同（仅调用前），
+图中不重复；S10 为 inner 即将挂起前快照。实际 SP/TCB 地址写在每列底部，完整 S0–S12
+的 SP/FP/sb/heap 表见 `h750_memflow/RESULT.md`。
 
 固定场景：`control` 为 `Async`；`outer`、`inner` 是同一任务内的嵌套协程调用；`normal_helper`
 是普通 C 函数；`inner` 在 helper 返回后 `Async_Yield()` 一次，`control` 等待 `outer` 结束。

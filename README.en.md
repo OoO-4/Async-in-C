@@ -66,6 +66,13 @@ body compiled as Async and AsyncFast; `inner` calls `Async_Yield()` after the he
 capture SP/FP, `stack_base`, heap current/peak and TCB. N=1, size64; measured `mismatch=0`,
 `CFSR=0`.
 
+The figure is redrawn in the reference sample's two-row snake snapshot flow: the top row
+(S0→S8) is entry/call, then down to S9, and the bottom row (S9→S12) is return/exit. Each
+column has Heap on the left and Shared Stack on the right. Orange=TCB, green=Async heap frame,
+blue=Fast stack frame, purple=ordinary helper/static system TCB, gray=main/start. S3 is the
+same as S2 and S6 as S5 (only before the call), so they are not repeated; S10 is the snapshot
+just before inner suspends.
+
 | Item | Async | AsyncFast |
 | --- | --- | --- |
 | control baseline | TCB 40 + frame 72 (block 80) = 120 B | same (control is Async) |
