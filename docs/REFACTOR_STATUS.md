@@ -572,3 +572,16 @@ powershell -File tests\compile\matrix.ps1
   linkedom N1–N5 冒烟全部通过；run.ps1 输出 S0–S13 + HELPER saved_r7/lr。
 - [x] 最终整理：提交 c2c3522 + 本行；推送 `origin` 的 `main`/`v0.2`/`perf/single-thread-async`（均快进）及发布 tag `v0.2.7`/`v0.2.8`/`v0.2.10`；本地实验分支与 dev tags 不推送。
 - [ ] 待办：真实浏览器目检/打印预览（本环境无浏览器）；本机打开 `docs/visualizer/index.html` 做最终目检。
+
+
+## 2026-12-16 图解清理：仅保留 HTML + Markdown 入口
+
+- [x] 删除 5 张静态 SVG（`docs/images/*.svg`）与生成器 `tools/gen_diagrams.py`；参考
+  `内存模型说明图——示例.drawio` 移出仓库（备份在 `.tools/tmp/reference-backup/`，未跟踪）。
+- [x] `docs/DIAGRAMS.md` 重写为“图解（仅 HTML 交互版）”：Markdown 入口 + 本地 iframe 嵌入预览
+  + 14 步内容/校验/限制；不再保留旧静态图解章节。
+- [x] README/README.en 移除所有静态图片嵌入与图-specific 描述，仅保留 HTML 图解入口；更新
+  examples/README、memflow/shared_noheap README、TOOLS、TEST_AUDIT、VERIFY 中的图解引用。
+- [x] 仓库现在只保留一种图解格式：`docs/visualizer/index.html`（纯栈多任务 14 步交互版）；
+  Markdown 入口/嵌入见 `docs/DIAGRAMS.md`。数据/校验脚本未改。
+- [ ] 待办：真实浏览器目检/打印预览。

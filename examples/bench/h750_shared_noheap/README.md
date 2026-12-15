@@ -51,5 +51,5 @@ inner 恢复 → inner 返回 outer → outer 返回 entry → entry 返回/wrap
 - 无堆静态：`entry_bootstrap` 0x24000CD4（S1 前入口静态 TCB）→ S2 wrapper 栈 TCB 0x2407FFA0；
   S11 退出后 wrapper/entry 帧与栈 TCB 回收；system TCB 0x24000D58。
 
-图解见 [docs/DIAGRAMS.md](../../../docs/DIAGRAMS.md) §2；数据推导与 FP/caller 验证见
-[RESULT.md](RESULT.md)。
+数据推导与 FP/caller 验证见 [RESULT.md](RESULT.md)；仓库图解仅保留纯栈多任务 HTML：
+[docs/visualizer/index.html](../../../docs/visualizer/index.html)（[DIAGRAMS.md](../../../docs/DIAGRAMS.md)）；本示例无单独静态图。

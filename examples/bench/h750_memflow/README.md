@@ -38,9 +38,9 @@ SP/FP、`stack_base`、heap current/peak、当前 TCB，验证：
   helper 栈帧 40 B；heap 仅 control 120 B（S4 临时 TCB 前 peak 160）；
 - 两模式 `mismatch=0`、`local_ok=2`、`CFSR=0`，`stack_base` 前/后 0x2407FFC8。
 
-## caller / FP（红框）与帧拆分
+## caller / FP 与帧拆分
 
-- 红框 = 当前活跃帧（FP 所在帧）；紫虚线 = caller（本帧 lr 指向的调用者帧）。
+- 活跃帧 = 当前 FP 所在帧；caller = 本帧保存的 lr 指向的调用者帧（静态红框图已移除，数据口径保留）。
 - **Async**：`AsyncTaskStartup` 的 8 B caller 帧（`push {r7,lr}`）随任务帧一起拷入 heap：
   control 帧 64 + entry 8 = 72 payload；outer 帧 112 + entry 8 = 120 payload。
   control/outer 的 caller 都是 `AsyncTaskStartup`；**control 是独立任务，不是 outer 的 caller**。
@@ -62,4 +62,4 @@ SP/FP、`stack_base`、heap current/peak、当前 TCB，验证：
 这两个修复由本示例发现；`h750_chain`/`h750_ram -Alternate` 数据保持
 Async heap 984/stack 176、AsyncFast heap 192/stack 872、交替 peak 992/stack 904、mismatch=0。
 
-数据与推导见 [RESULT.md](RESULT.md)；图解见 [docs/DIAGRAMS.md](../../../docs/DIAGRAMS.md)。
+数据与推导见 [RESULT.md](RESULT.md)；仓库图解仅保留纯栈多任务 HTML：[docs/visualizer/index.html](../../../docs/visualizer/index.html)（[DIAGRAMS.md](../../../docs/DIAGRAMS.md)）；本示例无单独静态图。

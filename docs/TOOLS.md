@@ -585,9 +585,9 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
   - 新队列：插入 94/29、删除 647/245、到期 45/18、NextDeadline 52/19（Cache 关/开）；
   - Cache 开对两者都更快；旧集成“Cache 开慢 5–6 倍”异常关闭。
 - Flash：`examples/bench/h750_flash` 运行后保留测试镜像，不操作选项字节。
-- 图解：`docs/DIAGRAMS.md`（蛇形实测内存快照，红框=FP、紫虚线=caller/任务时间轴/无堆/API 选择）；重新生成：`python tools/gen_diagrams.py`。
+- 图解（仅 HTML 交互版）：`docs/visualizer/index.html`；Markdown 入口/嵌入预览：`docs/DIAGRAMS.md`（原静态 SVG、`gen_diagrams.py` 与 drawio 已移除）。
 - 实测快照：`examples/bench/h750_memflow/run.ps1`（Async/Fast 各 S0–S12）；数据见 `RESULT.md`。
-- 无堆共享栈多活跃帧：`examples/bench/h750_shared_noheap/run.ps1`（S0–S11；SP/FP/stack_base/FP 链；heap=0）；见 DIAGRAMS §2。
+- 无堆共享栈多活跃帧：`examples/bench/h750_shared_noheap/run.ps1`（S0–S11；SP/FP/stack_base/FP 链；heap=0）；数据见 `RESULT.md`；仓库仅保留纯栈多任务 HTML 图解。
 - 纯栈多任务创建/交替/等待/同步调用：`examples/bench/h750_pingpong_noheap/run.ps1`（S0–S13；A/B 两轮；S7 SP≠FP；S8/S9 sync_helper 调用/返回；heap=0）。
 - 纯栈 HTML 可视化：`docs/visualizer/index.html`；数据校验 `node tools/validate-pure-stack-scenario.mjs` / `node tools/validate-pure-stack-visualizer.mjs`；说明 `docs/visualizer/README.md`；审查 `SCENARIO_REVIEW.md` / `UI_REVIEW.md`。
 - 回归修复：嵌套 fast 内层退出不再结束任务；`TaskExit` 先 `PrepareSwitch(next)`，control SP 回 `stack_base`。

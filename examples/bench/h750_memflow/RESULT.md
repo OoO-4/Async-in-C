@@ -89,9 +89,9 @@ control(Async) → outer → inner → normal_helper
 - wait 时 outer/inner 帧保持在栈上；恢复后沿原 SP 返回；outer 退出后 control SP 回到
   `stack_base 0x2407FFC8`，帧/TCB 全部回收，heap current=120 B。
 
-## caller / FP（红框）语义
+## caller / FP 语义
 
-- **红框** = 当前活跃栈帧，即该快照的 `FP`（r7）所在函数帧：S0 main、S1 system、S2–S4 control、
+- **活跃帧** = 当前 `FP`（r7）所在函数帧（原静态图中的红框；静态图已移除，数据口径保留）：S0 main、S1 system、S2–S4 control、
   S5–S6 outer、S7/S9/S10/S11 inner、S8 helper、S12 control。
 - **caller 箭头**（图中紫色虚线）= 本帧保存的返回地址（lr）指向的调用者帧：
 

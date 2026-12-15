@@ -9,8 +9,7 @@
 **项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 
-> 图解：实测内存快照、共享栈多活跃帧（无堆）、任务时间轴、无堆模型、API 选择见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)（由 `python tools/gen_diagrams.py` 生成）。
-> **交互式动画（纯栈版）**：[docs/visualizer/index.html](docs/visualizer/index.html) —— 多任务创建、A/B 交替、条件等待、S7 后同步调用/返回（S8/S9）、SP/FP 分离；支持步进/自动播放（说明见 [docs/visualizer/README.md](docs/visualizer/README.md)）。
+> **图解（仅 HTML 交互版）**：[打开纯栈多任务 HTML 交互式图解](docs/visualizer/index.html) —— 14 步：多任务创建、A/B 交替、条件等待、S7 后同步调用/返回（S8/S9）、SP/FP 分离；支持步进/自动播放（说明见 [docs/visualizer/README.md](docs/visualizer/README.md)；Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)）。原静态 SVG、生成器与 drawio 参考已移除。
 `v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
@@ -57,18 +56,11 @@
 
 ### 2.1 实测内存快照（Async vs AsyncFast）
 
-![实测内存快照：outer→inner→普通 helper](docs/images/memory-snapshots.svg)
-
 固定实测场景：`control(Async) → outer → inner → normal_helper`，同一函数体分别编译为
 Async / AsyncFast；`inner` 在 helper 返回后 `Async_Yield()` 一次；S0–S12 采集 SP/FP、
 stack_base、heap current/peak、TCB。N=1、size64；实测 `mismatch=0`、`CFSR=0`。
 
-参考示例已更新为：**红框=当前活跃栈帧（与 FP 对应）**，**caller=栈帧中记录的返回地址（lr）指向的调用者帧**。
-图按此语义和**双行蛇形快照流程**重绘：上排 S0→S8 为进入/调用，向下到 S9 后，下排
-S9→S12 为返回/退出；每列左=Heap、右=Shared Stack；**红框=当前活跃帧（FP）**；
-**紫色虚线箭头=caller（本帧 lr 指向的调用者帧）**；橙=TCB、绿=Async 帧、蓝=Fast 栈帧、
-紫=普通 helper/静态 system TCB、灰=main/start。S3 同 S2、S6 同 S5（仅调用前）未重复画；
-S10 是 inner 即将挂起前的快照。
+> 静态 SVG 图解已移除；仓库仅保留纯栈多任务的 HTML 交互式图解（[docs/visualizer/index.html](docs/visualizer/index.html)）。下面的实测 caller/帧关系与数据表保留，静态图不在此重绘。
 
 新的执行流/caller 关系（实测）：
 - **Async**：control/outer 由 `AsyncTaskStartup` 调用，其 **8 B caller 帧**随任务帧一起拷入 heap
@@ -76,9 +68,8 @@ S10 是 inner 即将挂起前的快照。
   inner 的 caller 是 outer，helper 的 caller 是 inner。
 - **AsyncFast**：`AsyncFastTaskStartup` 的 wrapper 帧（40 B = TCB 32 + 保存 r7/lr 8）是共享栈新
   执行流的根；outer 的 caller 就是 wrapper；inner→outer；helper→inner。
-- 因此 Async 的 caller 帧在 heap，Fast 的 caller 帧（wrapper）在共享栈；红框与虚线箭头均按实测
-  FP/saved LR 绘制。图中 Heap 列按低→高、Stack 列按高→低排列，caller 箭头落在保存 lr 的帧上
-  （在 heap 中可能向上或向下，取决于分配位置）。
+- 因此 Async 的 caller 帧在 heap，Fast 的 caller 帧（wrapper）在共享栈；caller 关系按实测
+  FP/saved LR 给出（静态图已移除；纯栈交互图解见 [docs/visualizer/index.html](docs/visualizer/index.html)）。
 
 | 项 | Async | AsyncFast |
 | --- | --- | --- |
@@ -99,14 +90,12 @@ AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helpe
 
 ### 2.2 共享栈多活跃帧：无堆方案
 
-![共享栈多活跃帧：无堆方案](docs/images/shared-stack-noheap.svg)
-
 无堆（`ASYNC_ENABLE_HEAP=0`）下，`Async_Start(entry)` 用内部静态 `entry_bootstrap` 启动，
 入口 wrapper（`AsyncFastTaskStartup`）把 TCB 迁到共享栈；随后同一任务内直接嵌套
 `entry → outer → inner → helper`，5 个活跃帧同时留在共享栈上，heap 全程为 0。
 
 - **SP/FP**：每个函数序言把 r7 指向本帧底部；快照处 `SP=FP=当前帧底`（本例 `r7=sp`）。
-  图中标注当前 SP/FP 地址，且每帧右侧写 `FP=该帧底部`；S5 FP 链：
+  S5 FP 链：
   `helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0`。
 - **帧布局**：main/start 56 → wrapper 40（TCB32+保存8）→ entry 48 → outer 112 → inner 144；
   helper 40 在 `stack_base` 之下。S5 `stack_base=inner FP 0x2407FE70`，helper `SP/FP=0x2407FE48`
@@ -126,8 +115,6 @@ heap 全程 0）。说明见 [docs/visualizer/README.md](docs/visualizer/README.
 实测见 `examples/bench/h750_pingpong_noheap`。
 
 ### 2.3 任务模型时间轴（创建 / 调度 / 等待）
-
-![任务模型时间轴](docs/images/task-timeline.svg)
 
 - **S0→S2**：main 启动 → system 首次 LoopHook → control 入口；S1 heap 只有 control TCB 40 B，
   S2 为 control TCB+帧 120 B；`stack_base=0x2407FFC8`。
@@ -154,12 +141,11 @@ heap 全程 0）。说明见 [docs/visualizer/README.md](docs/visualizer/README.
 | S10 inner 挂起前 | 440 B；帧保持 | 120 B；栈帧保持 |
 | S12 outer 退出后 | 120 B；control | 120 B；control |
 
-详细内存动作与任务流程见 [DIAGRAMS.md](docs/DIAGRAMS.md)；旧的高层内存图/生命周期图/链式图
-已由上面的实测快照与时间轴替换。
+详细数据见 [examples/bench/h750_memflow/RESULT.md](examples/bench/h750_memflow/RESULT.md) 与上表；
+当前仓库仅保留纯栈多任务 HTML 图解：[docs/visualizer/index.html](docs/visualizer/index.html)
+（Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)）。
 
-### 2.5 图解：怎么选 API
-
-![API 选择流程](docs/images/api-decision.svg)
+### 2.5 怎么选 API
 
 1. 能否用堆？不能用 → `ASYNC_ENABLE_HEAP=0`，`AsyncFast` + `Async_TaskCreateFastStatic` /
    `Async_TaskCreateStatic`；`Async_Start` 用静态入口 bootstrap；入口/任务可裸汇编。
@@ -180,7 +166,7 @@ tests/host/      219 个 host 检查
 tests/compile/   GCC 矩阵 35/35；Zig/clang 矩阵 30/30（仅编译）
 tests/qemu/      an385 骨架 / an385_lib 运行测试（GCC）/ an385_time 时间戳
 examples/bench/  STM32H750 DWT 基准：Async v0.2 与 FreeRTOS 同逻辑对比
-tools/           安装/调试/图解生成（gen_diagrams.py -> docs/images/*.svg）
+tools/           安装/调试/校验脚本（validate-pure-stack-*.mjs）
 third_party/     FreeRTOS-Kernel 对比用子集（MIT）
 legacy/          v1 实现（参考用，待移除）
 ```
@@ -263,8 +249,6 @@ static void entry_fast(void) { (void)Async_TaskCreateFastStatic(&boot, fast_work
 
 `ASYNC_ENABLE_HEAP=0` 时不允许任何 `malloc/free`，但仍可运行 AsyncFast：
 
-![完全无堆内存模型](docs/images/heap-less-memory.svg)
-
 - `Async_Start(entry)`：用内部静态 bootstrap TCB 启动入口；入口 wrapper 把 TCB 迁到入口栈帧；
 - `Async_TaskCreateFastStatic(&bootstrap, fn)`：无堆快速任务；bootstrap 静态 TCB 仅用于启动前，
   任务开始后 TCB 在入口 wrapper 栈帧，bootstrap 可复用；
@@ -311,7 +295,8 @@ QEMU 无堆回归：
 - **FreeRTOS 对比口径**：Async 共享栈含任务+ISR；FreeRTOS worker 私有栈在 heap，MSP 88 B 只是 ISR 主栈；按 `heap+MSP` 合计比较（见 §2.1/§6.1 与 RAM_REPORT §4.2）。
 - **`Async_Start` 无堆入口**：入口应为 `AsyncFast`/普通返回函数；用 `Async` 入口会因帧 malloc 失败。
 
-完整图解见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)；链式/交替复现见 `examples/bench/h750_chain` 与
+图解仅保留纯栈多任务 HTML 交互版：[docs/visualizer/index.html](docs/visualizer/index.html)
+（Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)）；链式/交替复现见 `examples/bench/h750_chain` 与
 `examples/bench/h750_ram -Alternate`；无堆回归见 `tests\qemu\an385_lib\run.ps1 -NoHeap`。
 
 ## 5. 接口清单

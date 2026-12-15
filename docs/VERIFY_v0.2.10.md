@@ -71,11 +71,10 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 
 ## 实测内存快照（`h750_memflow`）与回归修复
 
-> 内存模型图已按参考示例的蛇形快照流程重绘（S0→S8 进入/调用，S9→S12 返回/退出；
-> 每列左 Heap、右 Shared Stack），红框=当前 FP 帧、紫虚线=caller（lr 指向的调用者帧）。
+> 静态内存模型图已移除；仓库仅保留纯栈多任务 HTML 图解（`docs/visualizer/index.html`）。
 > 实测 caller：Async control/outer → AsyncTaskStartup（8 B，heap）；inner→outer；helper→inner；
 > Fast outer → AsyncFastTaskStartup wrapper（40 B，TCB32+保存8）；inner→outer；helper→inner。
-> 数据取自本节 S0–S12 实测，见 `docs/DIAGRAMS.md`。
+> 数据取自本节 S0–S12 实测，见 `examples/bench/h750_memflow/RESULT.md`。
 
 - 同一 `control(Async)→outer→inner→普通 helper` 分别 Async/AsyncFast；S0–S12 实测见
   `examples/bench/h750_memflow/RESULT.md`；
@@ -96,7 +95,7 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
   entry 0x2407FF70 → wrapper 0x2407FFA0（GDB 读 saved r7 验证）；
 - heap=0、local_ok=3、mismatch=0、CFSR=0；S1 静态 entry_bootstrap → S2 wrapper 栈 TCB
   0x2407FFA0 → S11 回 system，wrapper/TCB 回收；system TCB 0x24000D58。
-- 图解见 `docs/DIAGRAMS.md` §2；数据见 `examples/bench/h750_shared_noheap/RESULT.md`。
+- 数据见 `examples/bench/h750_shared_noheap/RESULT.md`；仓库仅保留纯栈多任务 HTML 图解（`docs/visualizer/index.html`），本示例无单独静态图。
 
 ## 纯栈多任务：创建 / 交替 / 条件等待（`h750_pingpong_noheap`）
 

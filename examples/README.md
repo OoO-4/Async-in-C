@@ -26,20 +26,20 @@
 - AsyncFast heap 只剩 40 B 临时 TCB，帧与 TCB 都在栈；全部配置 mismatch=0；
 - 详见 [examples/bench/h750_chain/README.md](bench/h750_chain/README.md)。
 
-## `bench/h750_memflow` — 实测内存快照 / 任务时间轴
+## `bench/h750_memflow` — 实测内存数据（Async vs AsyncFast）
 
 - 同一函数体 `control(Async)→outer→inner→普通 helper` 分别编译 Async/AsyncFast；
 - S0–S12 采集 SP/FP、stack_base、heap、TCB；覆盖调度器入口、创建、嵌套、普通调用、等待、退出；
 - S8：Async SP=0x2407FFA0 / heap440；Fast SP=0x2407FE78 / heap120；两模式 mismatch=0；
-- 红框=当前 FP 帧；caller 箭头=lr 指向的调用者帧（Async outer→entry8；Fast outer→wrapper）；
-- 详细数据见 [bench/h750_memflow/RESULT.md](bench/h750_memflow/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md)。
+- caller=保存的 lr 指向的调用者帧（Async outer→entry8；Fast outer→wrapper）；
+- 详细数据见 [bench/h750_memflow/RESULT.md](bench/h750_memflow/RESULT.md)；图解仅保留纯栈多任务 HTML：[docs/visualizer/index.html](../docs/visualizer/index.html)（[DIAGRAMS.md](../docs/DIAGRAMS.md)），本示例无单独静态图。
 
 ## `bench/h750_shared_noheap` — 无堆共享栈多活跃帧（SP/FP/stack_base）
 
 - `ASYNC_ENABLE_HEAP=0`；`Async_Start(entry)` 静态 bootstrap → wrapper 栈 TCB → entry → outer → inner → helper；
 - S5 时 wrapper/entry/outer/inner 在 `stack_base=0x2407FE70` 之上，helper 40 B 在 sb 之下；
 - SP/FP 均为当前帧底；FP 链 helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0；
-- heap=0，无临时 TCB/free；S0–S11 数据见 [bench/h750_shared_noheap/RESULT.md](bench/h750_shared_noheap/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md) §2。
+- heap=0，无临时 TCB/free；S0–S11 数据见 [bench/h750_shared_noheap/RESULT.md](bench/h750_shared_noheap/RESULT.md)；图解仅保留纯栈多任务 HTML：[docs/visualizer/index.html](../docs/visualizer/index.html)（[DIAGRAMS.md](../docs/DIAGRAMS.md)），本示例无单独静态图。
 
 ## `bench/h750_pingpong_noheap` — 纯栈多任务创建/交替/条件等待/同步调用
 

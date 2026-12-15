@@ -130,7 +130,7 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 - Async：S5 heap288、S7 heap440、S8 helper 栈 40B（SP=0x2407FFA0）、S12 heap120；
 - AsyncFast：S5 heap120（临时 TCB 释放）、S8 helper（SP=0x2407FE78）、S12 heap120/SP=stack_base；
 - 两模式 mismatch=0、CFSR=0；同一函数体直接嵌套调用（非新任务），TCB 共用 outer。
-- 数据见 `examples/bench/h750_memflow/RESULT.md`，图解见 `docs/DIAGRAMS.md`。
+- 数据见 `examples/bench/h750_memflow/RESULT.md`；图解仅保留纯栈多任务 HTML（`docs/visualizer/index.html`），本示例无单独静态图。
 - 无堆共享栈：S5 活跃帧 wrapper/entry/outer/inner 在 sb=0x2407FE70 之上，helper 在 0x2407FE48..0x2407FE70；
   FP 链 helper FE48→inner FE70→outer FF00→entry FF70→wrapper FFA0（GDB 读取 saved r7 验证）；
   SP=FP=当前帧底；heap=0；S11 退出回 system，wrapper/TCB 回收。
@@ -141,7 +141,7 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
   S11 B 退出后：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；heap=0；
   caller 不跨任务：entry→wrapper_entry、A→wrapper_A、B→wrapper_B、A→sync_helper（普通 C）；wrapper 为根；
   helper saved r7=0x2407FEC0（A FP）、saved lr=0x24000509。
-- caller/FP：红框=当前活跃帧（FP）；caller=保存的 lr 指向的帧。实测 Async control/outer→AsyncTaskStartup（8B，heap）；
+- caller/FP 口径：caller=保存的 lr 指向的帧（静态红框图已移除）。实测 Async control/outer→AsyncTaskStartup（8B，heap）；
   inner→outer；helper→inner；Fast outer→AsyncFastTaskStartup wrapper（40B，TCB32+保存8）；inner→outer；helper→inner。
 
 ## 3. 本轮在最新代码上已重跑的项目
