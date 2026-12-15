@@ -195,6 +195,9 @@
   }
 
   function wrapperDisplayName(frame, ctx) {
+    if (frame && frame.kind && frame.kind !== 'wrapper' && !frame.root) {
+      return frame.label || frame.id || '';
+    }
     if (frame && frame.task) {
       var task = ctx.tasks[frame.task];
       if (task && typeof task.wrapper === 'string') {
@@ -364,10 +367,25 @@
     var hexDelta = formatHexValue(absDelta);
 
     if (hints.tone === 'equal') {
+      var equalFrame = ctx.frameMap.get(step.activeFrame);
+      var isSyncCall = !!(equalFrame && equalFrame.kind === 'sync' && hints.sb !== null && hints.belowBase > 0);
+      var equalText = 'SP 与 FP 重合于 ' + formatAddr(sp) + '（' + hints.spHint + '）';
+      var equalBadge = 'SP = FP';
+      if (isSyncCall) {
+        equalText += '；stack_base 仍为 ' + formatAddr(hints.sb) + '（' + hints.sbHint + '），SP 低于它 ' + hints.belowBase +
+          ' B（' + formatHexValue(hints.belowBase) + '）。这是普通 C 同步调用（helper 帧）在 stack_base/B 帧下方继续向下增长；B 帧保留在 sb 上方；返回后 SP/FP 回 A。';
+        equalBadge = 'SP = FP · 同步调用';
+      } else {
+        if (hints.sb !== null && hints.belowBase > 0) {
+          equalText += '；stack_base 为 ' + formatAddr(hints.sb) + '（' + hints.sbHint + '），SP 低于它 ' + hints.belowBase +
+            ' B（' + formatHexValue(hints.belowBase) + '）；该帧位于 stack_base 下方（调度帧）';
+        }
+        equalText += '；本步 SP 与 FP 没有分离。';
+      }
       return {
         tone: 'equal',
-        badge: 'SP = FP',
-        text: 'SP 与 FP 重合于 ' + formatAddr(sp) + '（' + hints.spHint + '）；本步 SP 与 FP 没有分离。'
+        badge: equalBadge,
+        text: equalText
       };
     }
 
@@ -718,6 +736,10 @@
     var exitedTasks = ctx.taskOrder.filter(function (key) {
       return step.states && step.states[key] === 'EXIT';
     });
+    var syncFrame = ctx.frameMap.get('sync');
+    var syncStepIndex = -1;
+    ctx.steps.forEach(function (st, i) { if (st.activeFrame === 'sync') syncStepIndex = i; });
+    var helperRetired = !!(syncFrame && !presentSet.has('sync') && syncStepIndex >= 0 && ctx.steps.indexOf(step) > syncStepIndex);
 
     var tcbByTask = {};
     var creatorByTask = {};
@@ -746,6 +768,7 @@
       freeTop: freeTop,
       freeHeight: freeHeight,
       exitedTasks: exitedTasks,
+      helperRetired: helperRetired,
       notify: parseNotify(step.notify),
       tcbByTask: tcbByTask,
       creatorByTask: creatorByTask,
@@ -841,7 +864,11 @@
             issues.push('frame ' + frame.id + ': caller ' + frame.caller + ' 跨任务');
           }
           if (callerFrame.kind !== 'wrapper') {
-            issues.push('frame ' + frame.id + ': caller ' + frame.caller + ' 不是 wrapper 根');
+            // Ordinary C synchronous call (e.g. A -> sync_helper) is allowed; task frames otherwise root at a wrapper.
+            var isSyncCall = frame.kind === 'sync' && callerFrame.kind === 'fast' && callerFrame.task === frame.task;
+            if (!isSyncCall) {
+              issues.push('frame ' + frame.id + ': caller ' + frame.caller + ' 不是 wrapper 根（仅 sync 普通 C 调用可来自任务帧）');
+            }
           }
         }
       }
@@ -1099,9 +1126,9 @@
           escapeHtml(pair.caller) + '</code>）';
       });
       state.els.callerNote.innerHTML = '<strong>创建 ≠ caller：</strong>' + parts.join('；') +
-        '。每个 FastStatic 任务都是自己的 wrapper 根；栈上 caller 箭头只从 wrapper 连到本任务帧。';
+        '。每个 FastStatic 任务都是自己的 wrapper 根；栈上 caller 箭头默认从 wrapper 连到本任务帧；S8 的 A→sync_helper 是普通 C 同步调用（同任务），是唯一例外。';
     } else {
-      state.els.callerNote.innerHTML = '<strong>创建 ≠ caller：</strong>每个 FastStatic 任务都是自己的 wrapper 根；caller 只连接同任务内的 wrapper 与任务帧。';
+      state.els.callerNote.innerHTML = '<strong>创建 ≠ caller：</strong>每个 FastStatic 任务都是自己的 wrapper 根；caller 默认连接同任务内的 wrapper 与任务帧；S8 的 A→sync_helper 为普通 C 同步调用例外。';
     }
   }
 
@@ -1265,7 +1292,7 @@
     var notes = [
       '只显示当前步骤的 <code>steps[].frames</code>；红色描边 = 活跃帧（<code>activeFrame</code>），其余帧按任务色区分；帧出现 / 回收有过渡动画。',
       '蓝色实线 = SP，红色虚线 = FP，绿色虚线 = <code>stack_base</code>；三者按真实地址定位，高地址在上、向下增长。' + (info ? ' ' + escapeHtml(info) + '。' : ''),
-      'caller 箭头只用 <code>frames[].caller</code> 且仅限同任务（wrapper → 任务帧）；wrapper 是根。' +
+      'caller 箭头只用 <code>frames[].caller</code> 且仅限同任务（默认 wrapper → 任务帧；S8 的 A→sync_helper 为普通 C 同步调用）；wrapper 是根。' +
         (createText ? '创建关系（' + escapeHtml(createText) + '）不等于 caller，因此不会画 ' + escapeHtml(createArrows) + ' 的 caller 箭头。' : '')
     ];
     state.els.stackNotes.innerHTML = '<ul>' + notes.map(function (note) { return '<li>' + note + '</li>'; }).join('') + '</ul>';
@@ -1653,6 +1680,9 @@
     var waitNote = (meta && meta.waitNote)
       ? String(meta.waitNote)
       : 'waits 为步骤级状态：ARMED=已安装未阻塞，WAIT=挂起，PASS/GO=本步内初始条件通过/被唤醒，EXIT=已退出，—=未安装/未创建。';
+    var syncNote = (meta && meta.syncNote)
+      ? String(meta.syncNote)
+      : '同步调用（如 S8 的 sync_helper）：普通 C 调用帧位于 stack_base 下方；FP=SP；返回时释放 helper 帧，SP/FP 回调用者；不迁移 TCB、不分配堆。';
     var notifyNote = (notifierNotRunning.length || noWokenSteps.length)
       ? '<li>Notify 只是本步事件：' +
         (notifierNotRunning.length ? '触发方 ≠ running 的步骤有 ' + escapeHtml(notifierNotRunning.join('、')) + '（触发方先挂起/退出，被唤醒者随后恢复）；' : '') +
@@ -1731,6 +1761,7 @@
             minorBullet +
             equalBullet +
             '<li>SP 与 FP 可以相等（<code>SP=FP</code>）也可以不同；不同时左侧显示 Δ 标尺与分离提示，Δ 卡片显示 <code>FP − SP</code>。</li>' +
+            '<li><b>同步调用/返回：</b>' + escapeHtml(syncNote) + '</li>' +
           '</ul>' +
         '</div>' +
         '<div class="legend__card">' +
@@ -1765,6 +1796,7 @@
           '<ul>' +
             '<li><code>meta.heapBytes = ' + escapeHtml(String(isNum(meta.heapBytes) ? meta.heapBytes : 0)) + '</code>：heap 全程 0 B；无堆 TCB、无堆帧；<code>malloc</code> / <code>free</code> 失败桩未被调用。</li>' +
             '<li>共享栈范围 <code>' + escapeHtml(formatAddr(layout.low)) + '–' + escapeHtml(formatAddr(layout.top)) + '</code>（' + layout.range + ' B）；' + escapeHtml(usedMaxText) + '。</li>' +
+            '<li>普通 C 同步调用（<code>sync_helper</code>）的 40 B 帧也在共享栈上，位于 B 帧下方；它不是任务、没有 TCB、没有迁移、没有堆分配。</li>' +
             '<li>静态 bootstrap 只在任务首次调度前使用，随后 TCB 在 wrapper 栈帧；迁移步骤：' + escapeHtml(migratedText) + '。' +
               (residentNames.length ? ' ' + escapeHtml(residentNames.join('、')) + ' 常驻静态区。' : '') + '</li>' +
           '</ul>' +
@@ -1903,7 +1935,7 @@
     var fpText = isNum(frame.fp) ? formatAddr(frame.fp) : '—';
     var rangeText = formatAddr(frame.low) + '–' + formatAddr(frame.high);
     var sizeText = frame.size != null ? frame.size + ' B' : '—';
-    var callerText = frame.task && ctx.tasks[frame.task] ? ctx.tasks[frame.task].caller : null;
+    var callerText = frame.callerLabel || (frame.task && ctx.tasks[frame.task] ? ctx.tasks[frame.task].caller : null);
 
     var metaHtml = '';
     if (compact) {
@@ -1962,6 +1994,7 @@
     } else if (frame.task && frame.kind !== 'wrapper' && stateValue && stateValue !== '—') {
       badges.push('<span class="badge badge--' + stateClass(stateValue) + '">' + escapeHtml(stateValue) + '</span>');
     }
+    if (frame.kind === 'sync') badges.push('<span class="badge badge--sync">SYNC</span>');
     if (frame.tcb) badges.push('<span class="badge badge--tcb">TCB</span>');
     if (isRoot) badges.push('<span class="badge badge--root">ROOT</span>');
     if (isCurrentTcb) {
@@ -2065,27 +2098,34 @@
       var color = colorFor(link.task, ctx);
       var y1 = toY(link.from);
       var y2 = toY(link.to);
-      var d = 'M 1 ' + y1.toFixed(1) + ' H 16 V ' + y2.toFixed(1) + ' H 9';
+      // Two sub-tracks: wrapper→task at x=11, ordinary-C task→sync_helper at x=24 (avoids overlap at S8).
+      var isSyncCall = link.to.kind === 'sync';
+      var trackX = isSyncCall ? 24 : 11;
+      var d = isSyncCall
+        ? 'M ' + trackX + ' ' + y1.toFixed(1) + ' V ' + y2.toFixed(1) + ' H 9'
+        : 'M 1 ' + y1.toFixed(1) + ' H ' + trackX + ' V ' + y2.toFixed(1) + ' H 9';
       var fromName = wrapperDisplayName(link.from, ctx);
       var toName = link.to.label;
+      var why = isSyncCall ? '同任务；普通 C 同步调用' : '同任务；wrapper 是根';
       return '<g data-caller-from="' + escapeHtml(link.from.id) + '" data-caller-to="' + escapeHtml(link.to.id) +
-        '" data-task="' + escapeHtml(link.task) + '" data-same-task="true">' +
-        '<title>caller 箭头：' + escapeHtml(fromName) + ' → ' + escapeHtml(toName) + '（同任务；wrapper 是根）</title>' +
+        '" data-task="' + escapeHtml(link.task) + '" data-same-task="true" data-track="' + (isSyncCall ? 'sync' : 'wrapper') + '">' +
+        '<title>caller 箭头：' + escapeHtml(fromName) + ' → ' + escapeHtml(toName) + '（' + escapeHtml(why) + '）</title>' +
         '<path class="caller-path-halo" d="' + d + '"></path>' +
         '<path class="caller-path" d="' + d + '" stroke="' + escapeHtml(color) + '"></path>' +
         '<polygon class="caller-arrow" points="1,' + y2.toFixed(1) + ' 10,' + (y2 - 5.5).toFixed(1) + ' 10,' + (y2 + 5.5).toFixed(1) + '" fill="' + escapeHtml(color) + '"></polygon>' +
-        '<circle class="caller-origin" cx="2" cy="' + y1.toFixed(1) + '" r="3" fill="' + escapeHtml(color) + '"></circle>' +
+        '<circle class="caller-origin" cx="' + (isSyncCall ? trackX : 2) + '" cy="' + y1.toFixed(1) + '" r="3" fill="' + escapeHtml(color) + '"></circle>' +
       '</g>';
     }).join('');
 
     var aria = links.length
       ? 'caller 箭头（仅同任务）：' + links.map(function (link) {
-          return wrapperDisplayName(link.from, ctx) + ' → ' + link.to.label;
+          return wrapperDisplayName(link.from, ctx) + ' → ' + link.to.label +
+            (link.to.kind === 'sync' ? '（普通 C 同步调用）' : '');
         }).join('；')
       : '当前步骤没有同任务 caller 箭头';
 
     state.stack.callerArrows.innerHTML =
-      '<svg class="caller-lane__svg" viewBox="0 0 26 ' + layout.plotHeight + '" preserveAspectRatio="none" role="img" aria-label="' +
+      '<svg class="caller-lane__svg" viewBox="0 0 36 ' + layout.plotHeight + '" preserveAspectRatio="none" role="img" aria-label="' +
       escapeHtml(aria) + '">' + groups + '</svg>';
     state.stack.stage.dataset.callerCount = String(links.length);
     state.stack.stage.dataset.callerLinks = links.map(function (link) { return link.from.id + '>' + link.to.id; }).join(',');
@@ -2204,32 +2244,43 @@
     // free / reclaimed region
     var freeHeight = view.freeHeight;
     if (freeHeight > 1) {
+      var hasReclaimed = view.exitedTasks.length > 0 || view.helperRetired;
+      var compactFree = freeHeight < 64;
       var freeParts = [
-        '<span class="free-region__title">空闲栈区</span>',
-        '<span class="free-region__meta">' + (view.exitedTasks.length ? '未使用 / 已回收' : '未使用') + '</span>'
+        '<span class="free-region__title">空闲栈区</span>'
       ];
+      if (!compactFree) {
+        freeParts.push('<span class="free-region__meta">' + (hasReclaimed ? '未使用 / 已回收' : '未使用') + '</span>');
+      }
+      var reclaimedParts = [];
       if (view.exitedTasks.length) {
         var exitedLabels = view.exitedTasks.map(function (key) {
           return (ctx.tasks[key] && ctx.tasks[key].label) || key;
         });
         var reclaimedText;
-        if (view.exitedTasks.length === 1) {
+        if (view.exitedTasks.length === 1 && !view.helperRetired) {
           reclaimedText = exitedLabels[0] + ' 帧 + ' + wrapperNameForTask(view.exitedTasks[0], ctx);
         } else {
           reclaimedText = exitedLabels.join('、') + '（含 wrapper 栈 TCB）';
         }
-        freeParts.push('<span class="free-region__reclaimed">已回收：' + escapeHtml(reclaimedText) + '</span>');
+        reclaimedParts.push(reclaimedText);
+      }
+      if (view.helperRetired) reclaimedParts.push('sync_helper 帧（已返回）');
+      if (reclaimedParts.length) {
+        freeParts.push('<span class="free-region__reclaimed">已回收：' + escapeHtml(reclaimedParts.join('；')) + '</span>');
       }
       if (hints.belowBase > 0 && hints.sb !== null) {
         freeParts.push('<span class="free-region__below">SP 低于 stack_base ' + escapeHtml(formatHexValue(hints.belowBase)) +
           '（' + hints.belowBase + ' B）</span>');
       }
       state.stack.freeRegion.hidden = false;
+      state.stack.freeRegion.classList.toggle('is-compact', compactFree);
       state.stack.freeRegion.style.top = view.freeTop + 'px';
       state.stack.freeRegion.style.height = Math.max(1, freeHeight) + 'px';
       state.stack.freeInner.innerHTML = freeParts.join('');
     } else {
       state.stack.freeRegion.hidden = true;
+      state.stack.freeRegion.classList.remove('is-compact');
       state.stack.freeInner.innerHTML = '';
     }
 
@@ -2355,7 +2406,7 @@
     var box = state.els.notifyBox;
 
     // Reset the attribute before reflow so the pulse animation re-triggers on
-    // consecutive Notify steps (S7 → S8 → S9 → S10).
+    // consecutive Notify steps (e.g. S10 → S11 → S12).
     box.dataset.notify = 'false';
     box.classList.remove('is-active');
     void box.offsetWidth;

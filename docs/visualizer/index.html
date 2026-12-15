@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="共享栈多任务运行时纯栈版（AsyncFast / ASYNC_ENABLE_HEAP=0）交互式可视化：12 步实测回放、真实地址栈帧、SP/FP/stack_base、条件等待与 Notify。">
+  <meta name="description" content="共享栈多任务运行时纯栈版（AsyncFast / ASYNC_ENABLE_HEAP=0）交互式可视化：14 步实测回放（含同步调用/返回）、真实地址栈帧、SP/FP/stack_base、条件等待与 Notify。">
   <title>共享栈多任务运行时 · 纯栈版</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -54,10 +54,10 @@
 
       <div class="playback-progress">
         <div class="playback-progress__text">
-          <span class="step-now" id="step-counter">S0 · 1 / 12</span>
+          <span class="step-now" id="step-counter">S0 · 1 / 14</span>
           <span class="playback-state" id="playback-state">已暂停</span>
         </div>
-        <div class="progress-track" id="step-progress" role="progressbar" aria-label="步骤进度" aria-valuemin="1" aria-valuemax="12" aria-valuenow="1">
+        <div class="progress-track" id="step-progress" role="progressbar" aria-label="步骤进度" aria-valuemin="1" aria-valuemax="14" aria-valuenow="1">
           <span class="progress-fill" id="progress-fill"></span>
         </div>
       </div>
@@ -209,13 +209,13 @@
         <section class="panel panel--timeline" aria-labelledby="timeline-title">
           <header class="panel__head">
             <div>
-              <p class="eyebrow">Timeline · S0–S11</p>
+              <p class="eyebrow">Timeline · S0–S13</p>
               <h2 id="timeline-title">时间轴与当前事件</h2>
             </div>
             <span class="panel__hint">点击节点跳转 · 手动跳转会暂停播放 · 当前节点自动滚入视野</span>
           </header>
           <div class="timeline-scroll" id="timeline-scroll">
-            <div class="timeline" id="timeline" role="group" aria-label="步骤时间轴 S0 到 S11"></div>
+            <div class="timeline" id="timeline" role="group" aria-label="步骤时间轴 S0 到 S13"></div>
           </div>
           <div class="event-card" id="event-card"></div>
         </section>

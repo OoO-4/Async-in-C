@@ -15,8 +15,9 @@
  * 快照：
  *  S0 main   S1 system   S2 entry 入口   S3 entry 创建 A 后
  *  S4 A 入口  S5 A 创建 B 后（等待前）  S6 B 入口
- *  S7 A 恢复（B 挂起）  S8 B 恢复（A 挂起）  S9 A（B 已退出）
- *  S10 entry（A 已退出）  S11 退出后 system
+ *  S7 A 恢复（B 挂起）  S8 A 同步调用 sync_helper  S9 sync_helper 返回
+ *  S10 B 恢复（A 挂起）  S11 A（B 已退出）  S12 entry（A 已退出）
+ *  S13 退出后 system
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -24,7 +25,7 @@
 #include "async/async.h"
 #include "async_internal.h"
 
-#define SNAP_COUNT 12
+#define SNAP_COUNT 14
 #define MAGIC_DONE 0x50494E47u /* PING */
 #define MAGIC_MALLOC 0x0BAD0002u
 
@@ -121,6 +122,7 @@ static volatile uint32_t g_done;
 static volatile uint32_t g_hook_seen;
 static volatile uint32_t g_stopped;
 static volatile uint32_t g_local_ok;
+static volatile uint32_t g_sink;
 static AsyncTcbStorage g_boot_a;
 static AsyncTcbStorage g_boot_b;
 
@@ -169,7 +171,7 @@ void Async_LoopHook(void)
     }
     if (g_done && !g_stopped) {
         g_stopped = 1u;
-        SNAP(11);
+        SNAP(13);
         g_result.turn = g_turn;
         g_result.b_done = g_b_done;
         g_result.a_done = g_a_done;
@@ -180,10 +182,20 @@ void Async_LoopHook(void)
         if (g_result.local_ok != 3u) ++g_result.mismatch;
         if (g_a_rounds != 1u || g_b_rounds != 2u) ++g_result.mismatch;
         if (g_turn != 0u || g_b_done != 1u || g_a_done != 1u) ++g_result.mismatch;
-        if (g_result.snaps[1].stack_base != g_result.snaps[11].stack_base) ++g_result.mismatch;
+        if (g_result.snaps[1].stack_base != g_result.snaps[13].stack_base) ++g_result.mismatch;
         g_result.magic = MAGIC_DONE;
         bench_done();
     }
+}
+
+/* 普通 C 函数：同步调用/返回；帧在共享栈上向下增长，不迁移、不分配。 */
+static uint32_t __attribute__((noinline)) sync_helper(uint32_t tag)
+{
+    volatile uint8_t buf[32];
+    for (uint32_t i = 0; i < sizeof(buf); ++i) buf[i] = (uint8_t)(tag + i);
+    SNAP(8);
+    g_sink = buf[(tag & 31u)];
+    return (uint32_t)buf[(tag & 31u)];
 }
 
 /* ---------------- 任务 B：内层 FastStatic ---------------- */
@@ -202,7 +214,7 @@ AsyncFast(void, task_b, (void))
     Async_Notify(&g_subject); /* 唤醒 A（turn==0） */
     Async_Wait(&g_wait_b);    /* 等 A 把 turn 设回 1 */
 
-    SNAP(8);
+    SNAP(10);
     ++g_b_rounds;
     if (guard == 0xB0B00000u && body[3] == 0xB3u) ++g_local_ok;
     g_b_done = 1u;
@@ -227,14 +239,16 @@ AsyncFast(void, task_a, (void))
     Async_Notify(&g_subject); /* 让 B 的条件初始成立 */
     SNAP(5);
     Async_Wait(&g_wait_a); /* 等 B 交回 turn==0 */
-    SNAP(7);               /* A 在 B 挂起期间运行：SP=stack_base=B FP，FP=A FP */
+    SNAP(7);               /* A 在 B 挂起期间运行：SP=stack_base=B 边界，FP=A FP */
+    uint32_t hv = sync_helper(0xA7u); /* 同步调用：helper 帧在 B 帧下方 */
+    SNAP(9);               /* helper 返回：SP/FP 回 A，B 帧仍保留 */
 
     ++g_a_rounds;
-    if (guard == 0xA5A50000u && body[3] == 0xA3u) ++g_local_ok;
+    if (guard == 0xA5A50000u && body[3] == 0xA3u && hv == 0xAEu) ++g_local_ok;
     g_turn = 1u;
     Async_Notify(&g_subject);
     Async_Wait(&g_wait_a); /* 等 B 完成（g_b_done） */
-    SNAP(9);
+    SNAP(11);
 
     g_a_done = 1u;
     Async_Notify(&g_subject); /* 唤醒 entry */
@@ -251,7 +265,7 @@ AsyncFast(void, entry, (void))
     if (Async_TaskCreateFastStatic(&g_boot_a, task_a) != ASYNC_OK) g_result.mismatch = 1;
     SNAP(3);
     Async_Wait(&g_wait_entry); /* 等 A 完成 */
-    SNAP(10);
+    SNAP(12);
     if (guard == 0xE1710000u) ++g_local_ok;
     Async_WaitUninstall(&g_wait_entry);
     g_done = 1u;

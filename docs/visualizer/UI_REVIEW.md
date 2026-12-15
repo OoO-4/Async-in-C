@@ -8,6 +8,13 @@ scenario.js 17,704 B).
 are appended in **Lead response / re-check** at the end. The body below documents snapshot 1; addendum line numbers
 refer to snapshot 2.
 
+**Sync-call extension (snapshot 3):** 2026-12-15 23:20–23:38 +08:00 — 14 steps S0–S13, new S8/S9 and
+`sync_helper`; results are appended in **Sync-call extension（同步调用扩展）** at the very end. Snapshot-2
+addendum remains above it as history.
+
+**N1–N4 fixes (snapshot 4):** 2026-12-15 23:37–23:42 +08:00 — caller tracks, notes/title, helper free labels and
+system equal wording fixed; short verification note appended at the very end.
+
 | File | SHA-256 | Bytes | Last write |
 |---|---|---|---|
 | `index.html` | `AF76FDA4947C4B4A71748F3A9C539C3CA3E7252D3EAC930C25834AEF013F148A` | 14,177 | 22:48:24 |
@@ -401,3 +408,189 @@ F3 is effectively closed except the one hardcoded free-region meta color; F8 rem
 Applied the one-line contrast fix suggested above: `.free-region__meta { color: var(--text-faint); }`
 (now 4.55:1 on #f8fafc; was #94a3b8, 2.45:1). No other CSS/JS/HTML changes after the re-check snapshot.
 Final styles.css SHA-256 prefix: `55b44dc8af08f320`.
+
+
+## Sync-call extension（同步调用扩展，14 步 S0–S13）
+
+**Re-checked snapshot (snapshot 3), 2026-12-15 23:20–23:38 +08:00.** Requested addition: a synchronous C call
+`sync_helper` after S7 → new S8/S9, old S8–S11 renumbered to S10–S13; new `sync` frame, `stackLow=0x2407FDF8`,
+`stackUsedMax=520` (range 520 B, scale `720/520 = 1.3846 px/B`), 14 steps / 10 frames / 5 tasks.
+
+| File | SHA-256 | Bytes | Last write |
+|---|---|---|---|
+| `index.html` | `1640E1F6E342B42C8F08A1AF684FC5EF8D0AC2A654E12ED7DE597EBD5E6901E1` | 14,459 | 23:30:27 |
+| `styles.css` | `9BEC3D53153F180273490AE3EFB54E131AA9CDF006294D0A84F46F279B5108D8` | 84,959 | 23:21:03 |
+| `app.js` | `C0DA2D45712389400471C9455242EB2C62298C9580440F04BD87939242EC298A` | 127,507 | 23:22:31 |
+| `scenario.js` | `E5C5E9B46C0231BE991FC7B81712D56A48D7BF325205FDF2A7A674F5540173C4` | 27,549 | 23:30:13 |
+| `README.md` / `SPEC.md` | `E31D8EDE…` / `754F699F…` | 8,050 / 9,668 | 23:23:17 / 23:30:07 |
+| `SCENARIO_REVIEW.md` (sync addendum + Lead response) | `5AD42B56…` | 22,094 | 23:34:44 |
+| `tools/validate-pure-stack-scenario.mjs` / `…visualizer.mjs` | `59C55440…` / `FCB11C57…` | 10,747 / 9,329 | 23:30:18 / 23:22:32 |
+
+The hashes in the task message (`index 355dcaa7…`, `scenario 5f1d550a…`) were superseded by the two text-only
+updates the Lead announced mid-review; the table above is the verified snapshot. Both text fixes were verified:
+index fallbacks `1 / 14` / `aria-valuemax="14"` (`index.html:57,60`), and `tasks.system` desc/frame now `S1/S13`
+(`scenario.js:63,66`, visible on the S1/S13 system card — earlier finding resolved). `app.js` and `styles.css`
+were unchanged after 23:22/23:21. **Deliverables were not modified by the reviewer.**
+
+### Verdict — snapshot 3
+
+**PASS on data, renumbering, pointer geometry, interactions and escaping; no functional/data failures.** The new
+S8/S9 sync call/return, S10–S13 renumbering, table/timeline, autoplay and F1 geometry all check out. **Two new
+Medium presentation issues at S8** — overlapping caller-lane arrows and stale wrapper-only caller wording — plus
+two Low annotation/wording items are listed below. F1 remains fixed for the new 520 B stack range.
+
+Re-run totals: **3,379 DOM assertions, 0 failures** (fidelity 3,206 + interaction 64 + transitions 86 +
+reduced-motion 12 + XSS 11) + 13 static print/docs checks; 0 console errors/warnings; both validators PASS;
+static HTML/CSS/JS clean. Log: `.tools/tmp/domtest/sync_run.log`.
+
+### What was verified
+
+- **Data/renumbering:** 14 steps, 10 frames, 5 tasks; `stackLow=0x2407FDF8`, `stackUsedMax=0x208/520 B`;
+  S7, S8, S9, S10, S11, S12, S13 values/frames/states/waits/flags match `scenario.js`; S8 has 8 frames incl.
+  `sync`; S9 has 7 without it; S10 = old S8 (B resumes); S11 = old S9 (B exits, alert "B 已退出并回收",
+  free region `已回收：B 帧 + wrapper_B`, 152 B below sb); S12 = entry; S13 = only `mainbase,system`
+  (system 0x24001490). 14 timeline nodes, 14 table rows, caption "全部 14 步"; S8 table frames include
+  `sync_helper`, S9 does not; timeline `S0–S13`/aria-label; counter `1 / 14`; progress max 14; KEY tags
+  S7/S8/S9/S11; S1/S13/S0/S8 are the equal steps.
+- **S8 sync call:** running A, activeFrame `sync`, TCB `wrapper_A 0x2407FF28`; `SP=FP=0x2407FDF8`,
+  `sb=0x2407FE20`; helper 40 B `0x2407FDF8..0x2407FE20` (55.38 px, below B); B + `wrapper_B` present WAIT
+  (B amber, not active); entry WAIT; A RUN; sync frame active red + `is-current-fp`, badges `ACTIVE · RUN`,
+  `SYNC`; alert tone `equal`, badge **`SP = FP · 同步调用`**, text: "SP 与 FP 重合于 0x2407FDF8（sync_helper 底）；
+  stack_base 仍为 0x2407FE20（B 底），SP 低于它 40 B（0x28）… B 帧保留在 sb 上方；返回后 SP/FP 回 A";
+  `stack_base` line/sb label at B frame low 0x2407FE20 (separate, not the `stackLow` tick); free region hidden;
+  caller arrows `we>entry, wa>A, wb>B, A>sync`; caller chips include `A → sync_helper`.
+- **S9 sync return:** helper gone; A active; `SP=0x2407FE20`, `FP=0x2407FEC0`, `sb=0x2407FE20`; B retained
+  WAIT; alert split (160 B); bracket 221.5 px; 40 B free region below B; caller arrows return to 3.
+- **S13/S1 non-sync:** tone equal, badge plain `SP = FP`; no "同步调用" claim, no `sync_helper` mention; S13 free
+  region lists entry/A/B only; system keeps static TCB; S1 same. (Residual N4 below: both texts still contain
+  the negated clause "不是同步 helper 调用".)
+- **F1 geometry for 520 B range (all 14 steps, independent reimplementation + DOM + validator):** stage bottom
+  810, scroll clip 812; labels 38 px tall, 48 px apart, no overlap; all bottoms ≤806. S8 equal-bottom
+  offsets **−70/−22** → SP/FP label tops 676/724, bottoms 714/762 (margins 96/48). S10 near-bottom offsets
+  **+18.46/−18.46** → bottoms 747.1/699.1. S7/S9/S11 split offsets 0/0 → SP bottom 728.6, FP 507.1. S13/S1
+  offsets −24/+24 → bottoms 150.8/198.8. S0 −13.23/+34.77; S6/S12/S4/S5/S2/S3 ±18.46; all fit (fidelity
+  3,206 checks; updated validator loops all 14 steps and passes).
+- **Interactions:** next/prev, timeline and table jumps to S8/S9/S13, table row current, autoplay stops at S13
+  (2×: S11→S12→S13 then pause, label 重播, timer cleared), play-at-end restarts S0, manual nav pauses,
+  ArrowLeft/Space/R, F5 checkbox-focus shortcuts, rapid S7→S8→S9→S10→S11→S9→S8 and S8→S9→S8 sync revive
+  (no stale/duplicate frames), reduced-motion sync leave (12 checks).
+- **Leaving frames (F6):** all 13 transitions (86 checks): leaving set equals removed frames, each only `EXIT`,
+  `data-state=EXIT`, `aria-hidden`; S8→S9 leaves exactly `sync`; S10→S11 `B/wb`; S11→S12 `A/wa`;
+  S12→S13 `entry/we`; settled sets match; sync re-entry restores `ACTIVE · RUN|SYNC`.
+- **Print / static / XSS:** CSS 586 rules, 2,439 declarations, **0 parse errors**; print rules intact
+  (table/event 9 px, th/detail/chips 8.5 px, timeline 8 px; thead repeats; tr break-inside avoid;
+  `.panel--stack` auto; event min-width 0); F4 scroll-margin 96/132 and F9 min-width 540 unchanged;
+  HTML 0 tag errors, 77 IDs, 0 dup/broken refs, only local refs; JS 87/87 IDs, no external/fetch/eval;
+  hostile scenario (sync label/callerLabel/syncNote/S8/S9 text) → 0 injected elements, 0 `on*`, `__pwned`
+  undefined; payload rendered as text. Docs/tools aligned: README/SPEC/SCENARIO_REVIEW addendum, scenario
+  validator (`PASS 14 steps, 10 frames`) and visualizer validator (`PASS 14 steps, 14 table rows`).
+- **40 B frames at the new scale:** wrappers/sync are now 55.38 px (was 60 px), non-compact; content
+  ≈46.35 px vs 45.38 px content box — it extends ~1 px into the bottom padding and fits (~3 px effective
+  bottom padding); no clipping expected. Sync frame text (`40 B`, range, FP, SP) is present. Monitor if
+  font/line-height changes.
+
+### New findings (snapshot 3)
+
+| ID | Severity | Area | File:line | Issue | Suggested fix |
+|---|---|---|---|---|---|
+| **N1** | **Medium** | Visual / caller lane | `app.js:2085-2107` (`d = M 1 y1 H 16 V y2 H 9` at 2096), `styles.css:77` (`--caller-lane: 26px`), `scenario.js:620-628` | **S8 caller arrows overlap on the single x=16 track.** S8 draws `we>entry` (105.2→188.3), `wa>A` (271.4→376.6), `wb>B` (481.8→587.1), `A>sync` (376.6→692.3), in that order. `A>sync` is drawn last and spans B's row: its 5 px white halo + green 2 px path overpaint `wb>B`'s vertical shaft (481.8–587.1). `wb>B` keeps its origin at 481.8 and amber arrowhead at 587.1 but loses the connecting shaft; the green `A→sync` line passes through the B row. At A (y=376.6) `wa>A`'s arrowhead and `A>sync`'s origin also coincide (same task/green, merges). Verified from DOM paths/order; not screenshot-verified. | Give nested/long links a second track: e.g., wrapper links at x=16 and task→sync at x=22 (widen `--caller-lane` to ~34 px), or route long links around with curves; keep the A junction explicit (shared dot/offset). |
+| **N2** | **Medium** | Teaching text / caller semantics | `app.js:1124` (`#caller-note`), `app.js:1290-1291` (`#stack-notes`), `app.js:2101` (arrow `<title>`) | **Stale "wrapper-only" caller wording contradicts `A → sync_helper`.** `#caller-note`: "栈上 caller 箭头只从 wrapper 连到本任务帧"; `#stack-notes`: "caller 箭头…（wrapper → 任务帧）；wrapper 是根"; and the `A→sync_helper` SVG title appends "（同任务；wrapper 是根）". The caller chips, legend caller card (`A → sync_helper`; wrappers are roots; no cross-task arrows) and arrow origin are correct, so only these texts mislead at the key S8 step. | Reword: "wrapper 是各任务的根；普通 C 调用 `A→sync_helper` 是任务帧发起的同任务 caller（非 wrapper）"; make the arrow title conditional (`from.kind === 'wrapper'` → "wrapper 是根"; fast caller → "普通 C 调用"). |
+| **N3** | Low | Free-region annotation | `app.js:2237` (`free-region__meta` uses `view.exitedTasks` only), `app.js:718-719`, `scenario.js:663-708` | At S9 the 40 B region `0x2407FDF8..0x2407FE20` is the just-released `sync_helper` frame, but the free region says "空闲栈区 / 未使用" (no "已回收"/sync_helper), because `exitedTasks` only counts exited tasks. S11's 192 B region likewise includes the helper slot while its reclaimed chip lists only `B 帧 + wrapper_B`. | Track released non-task frames (e.g., derive frames removed at S8→S9, or a scenario `released`/`syncFreed` flag) and label S9 "已回收：sync_helper 帧" (or "helper 帧已释放"); optionally note the slot at S11. |
+| **N4** | Low | Alert wording | `app.js:379-383` (text at 381) | S1/S13 equal alert still mentions sync: "…该帧位于 stack_base 下方的调度/调用帧中，**不是同步 helper 调用**；本步 SP 与 FP 没有分离。" Badge is plain `SP = FP`; the literal "同步调用" is absent and the claim is correct, but if the requirement is "no sync wording in system steps" the negated clause (and awkward "调度/调用帧") should be removed: "该帧为 system LoopHook 帧，SP 位于 stack_base 下方 24 B". | Drop the sync clause for non-sync equal steps (or state only the below-base fact). |
+
+Existing items: **F3** — snapshot-2's free-region fix is present (`.free-region__meta { color: var(--text-faint) }`, 4.55:1); only borderline items remain (idle chip 4.34, current-row muted text ≈4.37). **F8** (prose-inferred creators/notify/wait) still open/deferred. **F1/F2/F4/F5/F6/F7/F9** remain fixed.
+
+### Commands / evidence (snapshot 3; log `.tools/tmp/domtest/sync_run.log`)
+
+| Check | Result |
+|---|---|
+| `node --check` app/scenario; scenario validator; visualizer validator | all exit 0 / PASS (14 steps, 10 frames / 14 steps, 14 rows) |
+| `ui_sync_fidelity_test.js` (new; 14-step walk + S8/S9/S10–S13 + F1 + caller/legend/table/timeline + docs) | **3,206 checks, 0 failed, 7 findings** (grouped as N1–N4) |
+| `ui_sync_interaction_test.js` (new; jumps, autoplay stop S13, rapid sync leave/revive, F5) | **64 / 0** |
+| `ui_sync_transitions_test.js` (new; all 13 transitions, EXIT badges, settle) | **86 / 0** |
+| `ui_sync_reduced_test.js` (new; reduced motion S8/S9, scroll auto) | **12 / 0** |
+| `ui_sync_xss_test.js` (new; hostile sync fields/steps) | **11 / 0** |
+| `static_checks.py`; `sync_print_check.py` (new; print rules, F4/F7/F9, docs) | HTML/CSS/JS clean; **13 / 0** |
+| `sync_probe.js` (arrow paths/overlap, S8/S9/S13 DOM dump) | wb>B vs A>sync overlap confirmed (N1); S8/S9/S1/S13 texts above |
+
+**Total DOM assertions: 3,379, all passing**, plus 13 static print/docs checks, validators and static parser.
+New tests are under `.tools/tmp/domtest/`; old 12-step tests remain there as historical snapshot-1/2 artifacts.
+
+### Limitations
+
+No real browser/screenshot or print rendering (Edge headless blocked): F1/N1 geometry, the 40 B frame fit and
+print rules are derived from CSS/DOM, not rasterized; SVG overlap is proven by path/order geometry, not a
+rendered image. linkedom does not apply CSS or native button activation. Device fonts could shift label/frame
+heights by ~1 px (S8 labels have 48 px margin; 40 B frames have ~3 px effective padding). The sync data is
+measured on H750 per `RESULT.md`/`SCENARIO_REVIEW.md`; firmware semantics were reviewed separately.
+
+**Snapshot 3 conclusion: PASS — extension data, renumbering, F1 geometry and interactions verified; no
+functional regressions.** Recommended before final: **N1** (caller-lane overlap at S8) and **N2** (wrapper-only
+caller notes/arrow title); N3/N4 are Low polish. F3/F8 notes are pre-existing.
+
+
+### N1–N4 fixes (post-review, snapshot 4)
+
+**Re-checked 2026-12-15 23:37–23:42 +08:00.** Deliverables unchanged by reviewer; log:
+`.tools/tmp/domtest/n_verify_run.log`.
+
+| File | SHA-256 | Bytes | Last write |
+|---|---|---|---|
+| `index.html` | `1640E1F6E342B42C8F08A1AF684FC5EF8D0AC2A654E12ED7DE597EBD5E6901E1` | 14,459 | 23:30:27 |
+| `styles.css` | `58CE22496894BE7C8EB3C27A70FFD021DA9E97E314F0005303D062A1B9680359` | 84,959 | 23:37:21 |
+| `app.js` | `E03024E9EFA72A753D3E3CDCBA33BFAEAFF9A637ECCADAF1E66CB82873E3A887` | 128,901 | 23:38:04 |
+| `scenario.js` | `E5C5E9B46C0231BE991FC7B81712D56A48D7BF325205FDF2A7A674F5540173C4` | 27,549 | 23:30:13 |
+
+`app.js` here is the Lead's final `e03024e9…` (the earlier `72057035…` was superseded by a comment-only change at
+`app.js:2404`: Notify comment now "e.g. S10 → S11 → S12"). `README.md` / `SPEC.md` / `SCENARIO_REVIEW.md` unchanged
+since snapshot 3 (23:23 / 23:30 / 23:34).
+
+**Verdict: N1, N2, N3 and N4 are fixed; F1 still fits with the wider lane; no functional or data regressions.**
+One new **Low** visual regression from N3 (short free-region chip clipped ~3 px at S9/S10) and two minor notes
+remain. Focused re-run: **312 DOM assertions, 0 failed** (N1–N4 verify 139 + interaction 64 + transitions 86 +
+reduced 12 + XSS 11) + 13 print/docs checks; both validators PASS; CSS 586 rules / 0 parse errors; 0 console
+errors.
+
+| Item | Result | Evidence |
+|---|---|---|
+| **N1** caller-lane overlap | **Fixed** | Lane 36 px (32 px ≤760, `styles.css:77,4094`). S8 DOM: wrapper links `M 1 y1 H 11 V y2 H 9`, origin `cx=2` (`we>entry`, `wa>A`, `wb>B`); sync `M 24 376.6 V 692.3 H 9`, origin `cx=24`; `data-track` wrapper/sync. No same-track vertical overlaps; at A row arrowhead base `x=10` vs sync origin `x=24`; at B row arrowhead base `x=10` vs sync track `x=24` — no intersection. F1 unchanged. Minor note below on `viewBox`. |
+| **N2** caller wording/title | **Fixed** | `#caller-note`: "…caller 箭头默认从 wrapper 连到本任务帧；S8 的 A→sync_helper 是普通 C 同步调用（同任务），是唯一例外。" `#stack-notes`: "默认 wrapper → 任务帧；S8 的 A→sync_helper 为普通 C 同步调用". A→sync `<title>` = "caller 箭头：A → sync_helper（同任务；普通 C 同步调用）" (no wrapper-root claim); wrapper arrows still "wrapper 是根"; SVG aria marks A→sync as ordinary C call; chips/legend unchanged. |
+| **N3** free labels | **Fixed** (one Low visual side-effect: N5) | S6/S7: "未使用" (no helper); S8 hidden; S9/S10: meta "未使用 / 已回收" + chip "已回收：sync_helper 帧（已返回）"; S11: "B（含 wrapper 栈 TCB）；sync_helper 帧（已返回）" + 152 B below; S12: "A、B（含 wrapper 栈 TCB）；sync_helper 帧（已返回）"; S13: "entry、A、B（含 wrapper 栈 TCB）；sync_helper 帧（已返回）" + 24 B below. |
+| **N4** S1/S13 wording | **Fixed** | S1/S13: badge plain `SP = FP`; text "SP 与 FP 重合于 0x2407FFB0（system 底）；stack_base 为 0x2407FFC8…SP 低于它 24 B（0x18）；该帧位于 stack_base 下方（调度帧）；本步 SP 与 FP 没有分离。" — no `同步`/`sync` substring; S8 still `SP = FP · 同步调用` with "普通 C 同步调用". |
+| **F1** with lane 36 | **Pass** | All 14 steps: offsets unchanged — S8 **−70/−22** (bottoms 714.0/762.0), S10 **±18.46** (747.1/699.1), S7/S9/S11 0/0 (728.6/507.1), S13 **−24/+24** (150.8/198.8), S6/S12 18.46, S0 −13.23/34.77; stage 810, labels ≤806; 48 px gaps. Layout: 1321 content 567 → stack col 263 → frame content ≈237 ≥ wrapper name+badges ≈202; 1366 stack col 308; ≤760 lane 32. F9 1321 stage 567 ≥ 540. |
+
+**New finding (Low, visual — N5):** S9/S10's 40 B free region is 55.38 px tall, but now contains 3 lines —
+title 19.2 + gap 3 + meta 14 + gap 3 + chip 20 = **59.2 px** — in a **53.38 px** clip box (padding box;
+content box 41.38 px; `.free-region` has `overflow:hidden`, `styles.css:1516-1531`). The centered inner is
+clipped **≈2.9 px top and bottom**: the helper chip's bottom border/padding are cut (its rounded bottom edge
+disappears); title leading is trimmed; glyphs are intact. Caused by the new helper chip at `app.js:2250-2267`.
+Fix (pick one): for short/helper-only regions omit the meta line (title + chip ≈ 42.2 px, fits the padding
+box); or add a compact class for `freeHeight < 70` with reduced gap/padding/chip height; or hide the title.
+
+**Minor notes (no action required):** (a) `viewBox` is still `0 0 26 720` (`app.js:2128`) while the lane is
+36 px (32 px ≤760): x coords stretch ×1.38, so tracks render at ≈15.2/33.2 px and origin circles are ellipses;
+the sync origin reaches ≈37.4 px, 1.4 px into the right-gutter padding (SVG overflow visible, no clipping).
+Setting `viewBox` to `0 0 36` (and 32 at ≤760) would make tracks 1:1. (b) S11 now reads "B（含 wrapper 栈 TCB）"
+instead of the earlier specific "B 帧 + wrapper_B" because the single-exit shortcut is skipped when
+`helperRetired` (`app.js:2258`); accurate, just less specific — optional "B 帧 + wrapper_B；sync_helper 帧（已返回）".
+
+**Regression checks:** `ui_n_verify_test.js` **139/0** (N1–N4 + F1 + lane math; 3 findings above);
+`ui_sync_interaction_test.js` 64/0; `ui_sync_transitions_test.js` 86/0 (all 13 transitions, sync EXIT/revive);
+`ui_sync_reduced_test.js` 12/0; `ui_sync_xss_test.js` 11/0; `sync_print_check.py` 13/0; `node --check` OK; both
+validators PASS; HTML 0 tag errors, 77 IDs, 0 broken refs; CSS 586 rules / 2,439 declarations / 0 parse errors;
+JS 87/87 IDs resolved, no external/fetch/eval; no console errors/warnings.
+
+**Snapshot 4 conclusion: N1–N4 verified fixed; only the Low cosmetic N5 clipping (S9/S10 free-region chip) and
+two optional notes remain — otherwise ready to finalize.**
+
+
+### Lead final fixes (N5 + viewBox) — after N1–N4 verification
+
+- N5: free-region render is now compact when `freeHeight < 64 px` (40 B helper slot at S6/S7/S9/S10):
+  meta line omitted, compact CSS padding/gap/font; S9/S10 show title + `已回收：sync_helper 帧（已返回）`
+  (≈42 px of content in a ~55 px region; no clipping). S6/S7 show title only.
+- Caller-lane SVG `viewBox` changed `0 0 26 ...` → `0 0 36 ...` so tracks 11/24 render 1:1 at lane 36 px
+  (≤760 lane 32 px; no overlap; origins are circles again).
+- Final hashes: app.js `03da7201e8082189`, styles.css `c1307af551e8a012`, index.html `1640e1f6e342b42c`, scenario.js `e5c5e9b46c0231be`.
+  `node tools/validate-pure-stack-scenario.mjs` / `validate-pure-stack-visualizer.mjs` PASS;
+  linkedom N5/viewBox checks pass; no data/firmware changes after the sync re-check.

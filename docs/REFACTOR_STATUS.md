@@ -546,3 +546,28 @@ powershell -File tests\compile\matrix.ps1
 - [x] 新增 `tools/validate-pure-stack-visualizer.mjs`（视图/alert/caller/TCB/table/pointer 几何）；
       README/EN/DIAGRAMS/TOOLS/TEST_AUDIT/VERIFY 链接与说明。
 - [x] 浏览器限制：无真实浏览器截图；linkedom DOM 冒烟 + 静态 HTML/CSS/JS/几何校验通过。
+
+
+## 2026-12-15 23:20–（S7 后补同步调用/返回，重新测量与 14 步可视化）
+
+- [x] 场景扩展：S7 后 A 在 B 挂起时同步调用普通 C 函数 `sync_helper`（40 B 帧，0x2407FDF8..0x2407FE20）；
+  新增 S8（调用）/ S9（返回）；原 S8–S11 顺延为 S10–S13；共 14 步 S0–S13。
+- [x] 重新测量（H750）：S8 SP=FP=0x2407FDF8、sb=0x2407FE20、caller=A、B 帧保留；
+  S9 SP=0x2407FE20、FP=0x2407FEC0；S7/S11 不变；local_ok=3、mismatch=0、CFSR=0。
+  静态地址因 helper/g_sink +0x50：system TCB 0x24001490、entry_bootstrap 0x24001410、
+  g_boot_a 0x24001258、g_boot_b 0x24001228、g_sink 0x24001288；栈帧/栈 TCB 不变。
+- [x] GDB 验证 helper：saved r7=0x2407FEC0（A FP）、saved lr=0x24000509（task_a 中 bl helper 之后）；
+  helper 序言 push {r7,lr}+sub32，FP=SP=帧底；caller=A；无 TCB/迁移/堆。
+- [x] 可视化更新：14 步数据/时间轴/静态表；新增 sync_helper 帧、A→sync_helper caller 箭头、SYNC 徽标、
+  S8 同步调用 alert、S9 返回、legend 同步调用说明；stackLow 0x2407FDF8（520 B 栈范围）；
+  S13 system alert 不再误报同步调用。
+- [x] 校验器更新：`validate-pure-stack-scenario.mjs`（14 步、sync 帧/调用/返回、A→sync 同任务、S13、地址）；
+  `validate-pure-stack-visualizer.mjs`（14 步、S8 alert、caller/TCB、pointer 几何、S13 非同步）。
+- [x] 文档更新：RESULT/README（demo）、visualizer README/UI、ROOT README/EN、DIAGRAMS、EXAMPLES、TOOLS、
+  TEST_AUDIT、VERIFY；旧审查以附注说明编号顺延。
+- [x] 独立子代理复核 14 步/同步扩展：scenario-verifier PASS（G1–G3 已修：system S1/S13、SPEC、index fallback）；
+  ui-reviewer PASS（F1 几何/交互/leaving/reduced/XSS 全过；N1 caller 双轨、N2 文案、N3 helper 回收标签、N4 system 告警去掉同步字样已修；
+  N5 40 B 空闲区紧凑化 + caller viewBox 36 已修并追加附注）。
+- [x] 最终校验：`validate-pure-stack-scenario.mjs`、`validate-pure-stack-visualizer.mjs`、`node --check`、CSS 解析、
+  linkedom N1–N5 冒烟全部通过；run.ps1 输出 S0–S13 + HELPER saved_r7/lr。
+- [ ] 待办：真实浏览器目检/打印预览（本环境无浏览器）；最终提交/推送由 Lead 决定。

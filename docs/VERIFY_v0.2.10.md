@@ -101,19 +101,25 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 ## 纯栈多任务：创建 / 交替 / 条件等待（`h750_pingpong_noheap`）
 
 - `ASYNC_ENABLE_HEAP=0`；entry 静态 bootstrap → wrapper 栈 TCB；`Async_TaskCreateFastStatic` 创建 A、B；
-  A/B 用 `Async_Wait` + `Async_Notify` 两轮 ping-pong；heap=0；无临时 TCB/free。
+  A/B 用 `Async_Wait` + `Async_Notify` 两轮 ping-pong；**S7 后 A 同步调用普通 C 函数 `sync_helper` 并返回**；
+  heap=0；无临时 TCB/free；14 步 S0–S13。
 - 结果：`local_ok=3`、`mismatch=0`、`CFSR=0`；`turn=0`、`b_done=1`、`a_done=1`、`a_rounds=1`、`b_rounds=2`。
 - S7（A 恢复、B WAIT）：SP=0x2407FE20=stack_base=B 边界，FP=0x2407FEC0=A 帧；B 帧/wrapper_B 保留；
-  S9（B 退出后）：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；B 帧/TCB 回收。
-- caller：entry→wrapper_entry、A→wrapper_A、B→wrapper_B（每任务独立根，不跨任务）；GDB 读 S7 saved r7：
-  A→0x2407FF28、B→0x2407FE90、entry→0x2407FFA0；wrapper saved r7=0。
-- 交互式 HTML：`docs/visualizer/index.html`（纯栈版；12 步数据 `scenario.js`）；数据校验
-  `node tools/validate-pure-stack-scenario.mjs` PASS；S0–S11 见 `RESULT.md` 与 `docs/DIAGRAMS.md` §2。
+  S8（同步调用）：helper 帧 0x2407FDF8..0x2407FE20（40 B）位于 B 帧下方，SP=FP=0x2407FDF8，
+  sb=0x2407FE20；B 帧保留；caller=A；S9（返回）：SP=0x2407FE20，FP=0x2407FEC0；
+  S11（B 退出后）：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；B 帧/TCB 回收；S13 回 system。
+- caller：entry→wrapper_entry、A→wrapper_A、B→wrapper_B、A→sync_helper（普通 C 调用；wrapper 为根）；
+  GDB 读 S7 saved r7：A→0x2407FF28、B→0x2407FE90、entry→0x2407FFA0；wrapper saved r7=0；
+  helper saved r7=0x2407FEC0（A FP）、saved lr=0x24000509（返回 task_a）。
+- 重新测量：加入 helper/g_sink 后静态地址 +0x50：system TCB 0x24001490、entry_bootstrap 0x24001410、
+  g_boot_a 0x24001258、g_boot_b 0x24001228；栈帧/栈 TCB 地址不变（S0–S7 与 S9–S13 同上）。
+- 交互式 HTML：`docs/visualizer/index.html`（纯栈版；14 步数据 `scenario.js`）；数据校验
+  `node tools/validate-pure-stack-scenario.mjs` PASS；S0–S13 见 `RESULT.md`。
 
 ## 纯栈多任务 HTML 可视化（`docs/visualizer/`）
 
-- 12 步 S0–S11 动画：多任务创建（entry→A→B）、A/B 两轮 ping-pong 交替、条件等待/Notify；
-  真实地址栈图；SP/FP/stack_base；5 任务状态；Heap 0 B + 静态 bootstrap/TCB 迁移；静态表。
+- 14 步 S0–S13 动画：多任务创建（entry→A→B）、A/B 两轮 ping-pong 交替、条件等待/Notify、
+  S8/S9 同步调用/返回；真实地址栈图；SP/FP/stack_base；5 任务状态；Heap 0 B + 静态 bootstrap/TCB 迁移；静态表。
 - 数据来自 `h750_pingpong_noheap`；`scenario.js` 经独立语义审查 PASS（5 处文字/状态标签已修正）；
   页面经独立 DOM 审查 PASS（2 Medium + 7 Low；F1 SP 标签裁切、F2 打印字号/分页及低优先级项已修复）。
 - 校验：`node tools/validate-pure-stack-scenario.mjs`、`node tools/validate-pure-stack-visualizer.mjs`、

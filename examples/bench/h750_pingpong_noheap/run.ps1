@@ -43,7 +43,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $gdbScript = Join-Path $outDir 'run.gdb'
 $base = 0x24040028
 $snapLines = @()
-for ($i = 0; $i -lt 12; $i++) {
+for ($i = 0; $i -lt 14; $i++) {
     $b = $base + $i * 0x14
     $fmt = 'S{0:D2} sp=%08x fp=%08x sb=%08x tcb=%08x phase=%u\n' -f $i
     $snapLines += ('printf "' + $fmt + '", *(unsigned int*)0x{0:x},*(unsigned int*)0x{1:x},*(unsigned int*)0x{2:x},*(unsigned int*)0x{3:x},*(unsigned int*)0x{4:x}' -f $b, ($b+4), ($b+8), ($b+12), ($b+16))
@@ -63,6 +63,12 @@ silent
 printf "RES magic=%08x cfsr=%08x local_ok=%u mismatch=%u turn=%u b_done=%u a_done=%u a_rounds=%u b_rounds=%u\n", *(unsigned int*)0x24040000,*(unsigned int*)0x24040004,*(unsigned int*)0x24040008,*(unsigned int*)0x2404000c,*(unsigned int*)0x24040014,*(unsigned int*)0x24040018,*(unsigned int*)0x2404001c,*(unsigned int*)0x24040020,*(unsigned int*)0x24040024
 $snapPrint
 quit
+end
+break snapshot_record if `$r0 == 8
+commands
+silent
+printf "HELPER saved_r7=%08x saved_lr=%08x\n", *(unsigned int*)0x2407fe18, *(unsigned int*)0x2407fe1c
+continue
 end
 break HardFault_Handler
 commands
@@ -111,8 +117,8 @@ $lines = @(
 Write-Host ''
 $lines | ForEach-Object { Write-Host $_ }
 Write-Host ''
-$text -split "`r?`n" | Where-Object { $_ -match '^S\d\d ' } | ForEach-Object { Write-Host ('  ' + $_) }
-$lines + ($text -split "`r?`n" | Where-Object { $_ -match '^S\d\d ' }) | Set-Content (Join-Path $outDir 'result.txt') -Encoding UTF8
+$text -split "`r?`n" | Where-Object { $_ -match '^S\d\d ' -or $_ -match '^HELPER ' } | ForEach-Object { Write-Host ('  ' + $_) }
+$lines + ($text -split "`r?`n" | Where-Object { $_ -match '^S\d\d ' -or $_ -match '^HELPER ' }) | Set-Content (Join-Path $outDir 'result.txt') -Encoding UTF8
 Write-Host ''
 Write-Host '[pingpong-noheap] PASS: measured snapshots captured'
 exit 0

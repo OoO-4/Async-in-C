@@ -166,3 +166,113 @@ Applied after this review (scenario SHA-256 now `ab0af8b4255c1970b6c53f0f0cb77dc
 Re-run: `node tools/validate-pure-stack-scenario.mjs` → PASS (12 steps, 9 frames, heap=0;
 S7 SP=0x2407FE20/FP=0x2407FEC0/sb=0x2407FE20; S9 SP=0x2407FE20/FP=0x2407FEC0/sb=0x2407FEB8);
 `node --check docs/visualizer/scenario.js` → OK. No numeric/frame/state changes.
+
+---
+
+## Sync-call extension re-check (14 steps, S0–S13)
+
+**Reviewed:** `docs/visualizer/scenario.js` SHA-256 `5f1d550af6790bcb1b68ff61b67034cc67d5b3d3015819296cac637e1cc8bad5`
+(2026-12-15 23:23:54 +08:00); `main.c` SHA-256 `ff5ef171…`; `pingpong_noheap.elf` `1311a7fb…`;
+`out/result.txt` / `out/gdb.out` (23:24:49). Independent checker:
+`.tools/tmp/pp_sync_scenario_review.mjs` (read-only). The earlier 12-step section above is
+historical; old S8–S11 now correspond to S10–S13.
+
+### Verdict
+
+**PASS** on measured data, helper geometry/caller/return, A/B wait/Notify/LIFO, flags/rounds,
+S8/S9 frame sets, static remeasure and stack bounds (0 hard failures). One scenario text leftover
+(G1) and docs-consistency items G2–G3; no numeric, frame, state or behavior defect.
+
+### Evidence
+
+1. **Measured data:** all S0–S13 `sp/fp/sb/tcb/phase` match `out/result.txt` and `out/gdb.out`.
+   Final: `magic=50494e47`, `local_ok=3`, `mismatch=0`, `CFSR=0`, `turn/b_done/a_done=0/1/1`,
+   `a_rounds/b_rounds=1/2`. GDB helper line: `saved_r7=0x2407FEC0`, `saved_lr=0x24000509`.
+2. **Helper call/return (ELF + GDB):** source `sync_helper(0xA7)` compiled as
+   `sync_helper.constprop.0` at `0x24000418` (constant-arg clone; still an ordinary C call).
+   Prologue `push {r7,lr}` 8 + `sub sp,#32` 32 = 40 B; at S8 `SP=FP=0x2407FDF8`, frame
+   `0x2407FDF8..0x2407FE20`, immediately below B (`0x2407FE20..0x2407FE90`). Call site
+   `task_a:0x24000504` (`bl sync_helper`), saved lr `0x24000509` returns to `0x24000508` in
+   `task_a`; saved r7 at `0x2407FE18` = `0x2407FEC0` (A's FP); saved lr at `0x2407FE1C` = `0x24000509`.
+   Epilogue `add r7,#32; mov sp,r7; pop {r7,pc}` restores SP=`0x2407FE20`, r7=`0x2407FEC0` for S9.
+   A's guard now also checks `hv == 0xAE`; `local_ok=3` confirms the helper return value.
+3. **Helper caller semantics:** `sync` frame has `task:"A"`, `caller:"A"`, `kind:"sync"`, no
+   `root`/`tcb`, and A's own caller remains `wrapper_A`. A→sync is an ordinary C call within task A
+   (saved r7 = A FP, saved lr in `task_a`); it is not cross-task, not a new task, and not a
+   wrapper root. B's frame is physically above the helper but is **not** its caller — no B→sync link.
+4. **S8/S9 frame sets and SP/FP/sb:** S8 has 8 frames (adds `sync`; B/`wb`/A/entry retained),
+   `activeFrame=sync`, `SP=FP=0x2407FDF8`, `sb=0x2407FE20` (B low). S9 removes `sync` and returns
+   to 7 frames, `SP=0x2407FE20`, `FP=0x2407FEC0`, `sb=0x2407FE20`, B/`wb` retained.
+   S10 7 frames; S11 5 (B/`wb` removed); S12 3 (A/`wa` removed); S13 2 (`mainbase`,`system`).
+   S11 SP=`0x2407FE20` is below the lowest present frame (`0x2407FEB8`) **by design**; all other
+   steps have SP at the lowest present frame low (S8 at helper low `0x2407FDF8`).
+5. **Wait/Notify/LIFO with the sync call:** S7/S8/S9 states/flags/staticState/TCB are identical
+   (A RUN, B WAIT, entry WAIT; turn/b_done/a_done = 0/0/0; `wrapper_A` TCB); S8/S9 `notify:null`.
+   A's `wait_a` stays installed/`GO` (step-event label) while `sync_helper` runs; B's `wait_b` stays
+   `WAIT`; entry stays `WAIT`. S10 Notify (`g_turn=1`, wakes B) → B resumes; S11 B Notify
+   (`g_b_done=1, g_turn=0`) wakes A, B exits; S12 A Notify (`g_a_done=1`) wakes entry, A exits;
+   S13 entry exits → system. LIFO exit is B (S11) → A (S12) → entry (S13); helper returns before A
+   blocks, so it cannot violate fast-scope LIFO. No deadlock/race/wrong state.
+6. **Wait labels:** S4 A `—` (install after SNAP 4), S5 `ARMED`; S6 B `PASS` (after SNAP 6);
+   S7/S8/S9 A `GO`; S10 B `GO`; S11 A `GO`; S12 entry `GO`; S13 all `EXIT`. This matches `main.c`
+   SNAP placement and is documented by `meta.waitNote`, S4 detail and S6 detail.
+7. **Static remeasure (nm/objdump):** `system TCB 0x24001490` (`async_kernel 0x24001450` + 0x40),
+   `entry_bootstrap 0x24001410`, `g_boot_a 0x24001258`, `g_boot_b 0x24001228`; scenario
+   `statics`/`boot`/`tcb` match. `g_sink 0x24001288` is recorded in the header comment and
+   RESULT.md, not in `statics[]` (it is not a TCB — intentional; optional non-TCB row).
+8. **Meta/geometry:** `stackLow=0x2407FDF8` = helper low; `stackUsedMax=520` = `0x24080000-0x2407FDF8`
+   (`0x208`); `stackBase=0x2407FFC8`; heap=0. Old frame geometry unchanged (entry 80, A/B 112,
+   wrapper 40, system 24 LoopHook, main 24, main/start 56); helper adds 40 B. Static addresses moved
+   +0x50 as documented; stack frames/stack TCBs unchanged.
+
+### Findings
+
+| # | Severity | Where | Issue | Suggested correction |
+|---|---|---|---|---|
+| G1 | Low | `scenario.js` `tasks.system.desc` / `.frame` | Still say **S1/S11**; in the 14-step version system runs at **S1 and S13** (S11 is “B 退出 → A”). | Change to `S1/S13`; add system-frame presence assertions for S1/S13 to the scenario validator. |
+| G2 | Low | `docs/visualizer/SPEC.md` | Stale 12-step facts remain: old static addresses (line 66), bottom `0x2407FE20` (line 61), autoplay stop at S11 (line 83), Notify steps `S5/S7/S8/S9/S10` (line 86), frame `kind` list omits `sync` (line 96), `7 / 12` example (line 35); frame/caller lists omit the helper (lines 51/59). | Update SPEC to 14-step geometry/addresses: bottom `0x2407FDF8`, statics `0x24001490/0x24001410/0x24001258/0x24001228`, stop S13, Notify steps S5/S7/S10/S11/S12, `kind` includes `sync`, add helper frame/caller `A→sync_helper`, 1/14 example. |
+| G3 | Low | `docs/visualizer/index.html` | Static fallback still says `S0 · 1 / 12` and `aria-valuemax="12"` (lines 57/60); `app.js` rewrites both to `/14` on boot. | Set fallback to `1 / 14` and `aria-valuemax="14"` (or remove numeric fallback). |
+| G4 | Note (coordination) | `docs/visualizer/README.md:117-118` / `UI_REVIEW.md` | README says both review docs have a sync-extension addendum; at this check `UI_REVIEW.md` still had no sync/14-step content. | UI reviewer appends its addendum, or adjust README wording. |
+
+Prior findings status in the 14-step version: F1 fixed (S4 `—`, detail notes install after SNAP 4);
+F2/F3 fixed (old S8 content now S10, with `SP=0x2407FE20, FP=0x2407FE28` and `B 帧底` wording);
+F4 accepted as documented step-event semantics; F5 wording fixed, but its step reference is G1;
+old S11 title/event wording is fixed in the new S13.
+
+### Validation run
+
+- `node .tools/tmp/pp_sync_scenario_review.mjs` → **0 hard invariant failures; 8 findings**
+  (1 scenario label + 6 SPEC items + 1 index.html fallback = G1/G2/G3; exit 0).
+- `node tools/validate-pure-stack-scenario.mjs` → **PASS** (14 steps, 10 frames, heap=0; S7/S8/S9/S11 values).
+- `node tools/validate-pure-stack-visualizer.mjs` → **PASS** (views/table for 14 steps; S7/S8/S9 alerts,
+  A→sync caller link, sync geometry, S13 reclaim).
+- `node --check docs/visualizer/scenario.js` and `app.js` → OK.
+- Independent assertions included: 14-step schema; frame table vs ELF prologues/CFI; all measured
+  sp/fp/sb/TCB/phase and final counters; GDB helper saved r7/lr; frame presence/overlap/contiguity/
+  bounds; active-frame/FP/SP/sb invariants (S7/S9 A outer, S8 helper, S11 stale SP, S13 system);
+  helper-is-not-a-task and A→sync caller; S7/S8/S9 scheduling invariance; wait tokens/timing/Notify
+  order; flags monotonic + flag-change steps == Notify steps; static bootstrap migration; LIFO exit
+  order; meta bounds/heap; step-numbering and docs checks (G1–G3).
+
+Repo validator gaps worth closing: it does not assert helper saved r7/lr (only geometry/caller),
+S7–S9 scheduling invariance, system-frame presence at S1/S13, or wait timing; the independent
+checker covers these. Bench docs (`examples/bench/h750_pingpong_noheap/README.md`, `RESULT.md`) and
+`docs/VERIFY_v0.2.10.md`/`TEST_AUDIT.md` were checked and match S0–S13 and the remeasured statics.
+
+
+---
+
+## Lead response / post-review fixes (sync extension)
+
+Applied after the sync-call re-check (scenario SHA-256 now `e5c5e9b46c0231be991fc7b81712d56a48d7bf325205fdf2a7a674f5540173c4`):
+
+- G1: `tasks.system.desc` / `tasks.system.frame` now say **S1/S13** (was S1/S11); validator adds
+  S1/S13 system-frame/SP=FP checks and an S1/S11-text guard. No numeric/state changes.
+- G2: `docs/visualizer/SPEC.md` updated for the 14-step geometry: bottom `0x2407FDF8`, new static
+  addresses (`0x24001490 / 0x24001410 / 0x24001258 / 0x24001228`), stop at S13, Notify steps
+  S5/S7/S10/S11/S12, `kind` includes `sync`, helper frame/caller notes, 14 steps.
+- G3: `index.html` static fallback progress changed to `1 / 14` / `aria-valuemax=14`; boot derives
+  the same values from data.
+- G4: UI re-check addendum is being appended separately to `UI_REVIEW.md`; README wording stands once present.
+- Re-run: `node tools/validate-pure-stack-scenario.mjs` → PASS (14 steps, 10 frames, heap=0);
+  `node tools/validate-pure-stack-visualizer.mjs` → PASS; `node --check` OK; no firmware/scenario numeric changes.

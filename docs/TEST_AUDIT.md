@@ -134,10 +134,13 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 - 无堆共享栈：S5 活跃帧 wrapper/entry/outer/inner 在 sb=0x2407FE70 之上，helper 在 0x2407FE48..0x2407FE70；
   FP 链 helper FE48→inner FE70→outer FF00→entry FF70→wrapper FFA0（GDB 读取 saved r7 验证）；
   SP=FP=当前帧底；heap=0；S11 退出回 system，wrapper/TCB 回收。
-- 纯栈多任务（h750_pingpong_noheap）：entry 创建 A、A 创建 B，A/B 通过 Async_Wait/Notify 两轮交替；
+- 纯栈多任务（h750_pingpong_noheap，14 步 S0–S13）：entry 创建 A、A 创建 B，A/B 通过 Async_Wait/Notify 两轮交替；
   S7 A 恢复（B WAIT）：SP=0x2407FE20=stack_base=B 边界，FP=0x2407FEC0=A 帧；B 帧保留；
-  S9 B 退出后：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；heap=0；
-  caller 不跨任务：entry→wrapper_entry、A→wrapper_A、B→wrapper_B（wrapper 为根）。
+  **S8 A 同步调用 sync_helper**：helper 帧 0x2407FDF8..0x2407FE20（40 B）位于 B 帧下方，SP=FP=0x2407FDF8，
+  sb 仍为 0x2407FE20，B 帧保留；caller=A；**S9 返回**：SP=0x2407FE20，FP=0x2407FEC0；
+  S11 B 退出后：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；heap=0；
+  caller 不跨任务：entry→wrapper_entry、A→wrapper_A、B→wrapper_B、A→sync_helper（普通 C）；wrapper 为根；
+  helper saved r7=0x2407FEC0（A FP）、saved lr=0x24000509。
 - caller/FP：红框=当前活跃帧（FP）；caller=保存的 lr 指向的帧。实测 Async control/outer→AsyncTaskStartup（8B，heap）；
   inner→outer；helper→inner；Fast outer→AsyncFastTaskStartup wrapper（40B，TCB32+保存8）；inner→outer；helper→inner。
 
@@ -154,8 +157,8 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 | **完全无堆（`-NoHeap`）** | PASS：静态入口 bootstrap、FastStatic、静态 TCB、裸汇编任务入口；malloc/free 未调用（见 §2.6） |
 | **实测内存快照/时间轴** | `h750_memflow` Async/Fast 各 S0–S12；mismatch=0（见 §2.5） |
 | **无堆共享栈多活跃帧** | `h750_shared_noheap` S0–S11，heap=0，SP/FP/stack_base/FP 链实测；mismatch=0（见 §2.5） |
-| **纯栈多任务创建/交替/等待** | `h750_pingpong_noheap` S0–S11；A/B 两轮、S7 SP≠FP、S9 回收；heap=0；mismatch=0（见 §2.5） |
-| **纯栈 HTML 可视化** | `node tools/validate-pure-stack-scenario.mjs` + `validate-pure-stack-visualizer.mjs`：12 步、S7/S9、caller 不跨任务、S11 回收、pointer/alert；独立语义审查 PASS；DOM 审查 PASS（2 Medium 已修复） |
+| **纯栈多任务创建/交替/等待/同步调用** | `h750_pingpong_noheap` S0–S13；A/B 两轮、S7 SP≠FP、S8/S9 sync_helper 调用/返回、S11 回收；heap=0；mismatch=0（见 §2.5） |
+| **纯栈 HTML 可视化** | `node tools/validate-pure-stack-scenario.mjs` + `validate-pure-stack-visualizer.mjs`：14 步、S7/S8/S9/S11、caller 不跨任务（含 A→sync_helper）、S13 回收、pointer/alert；独立语义审查 PASS；DOM 审查 PASS（2 Medium 已修复）；同步扩展后重跑校验 |
 | **AsyncFast TCB 进栈（v0.2.10）** | 链式/交替/RAM/TCM/ITCM 重跑；全部 mismatch=0（见 §4.0） |
 
 ## 4. 新增交替与 TCM 分析
