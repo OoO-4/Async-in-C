@@ -1,6 +1,9 @@
 # 图解：实测内存快照、共享栈多活跃帧、任务时间轴与 API 选择
 
-所有图由 [tools/gen_diagrams.py](../tools/gen_diagrams.py) 生成（纯 SVG，无外部依赖）：
+**交互式动画**：纯栈多任务可视化（创建/交替/条件等待/SP-FP 分离）见
+[docs/visualizer/index.html](visualizer/index.html)（说明：[visualizer/README.md](visualizer/README.md)）。
+
+所有静态图由 [tools/gen_diagrams.py](../tools/gen_diagrams.py) 生成（纯 SVG，无外部依赖）：
 
 ```powershell
 python tools\gen_diagrams.py
@@ -165,6 +168,10 @@ S9→S12 为返回/退出；每列左=Heap、右=Shared Stack。**红框=当前�
 校验：`local_ok=3`、`mismatch=0`、`CFSR=0`；S1/S11 `stack_base` 一致；无 `malloc/free` 调用。
 完整数据与 FP 链 GDB 验证见
 [examples/bench/h750_shared_noheap/RESULT.md](../examples/bench/h750_shared_noheap/RESULT.md)。
+
+> **交互式动画**：`docs/visualizer/index.html` 在无堆共享栈的基础上加入多任务创建、A/B 交替
+> 与条件等待；S7/S9 展示 SP/FP 分离与帧回收。数据来自
+> [examples/bench/h750_pingpong_noheap](../examples/bench/h750_pingpong_noheap/RESULT.md)。
 
 ## 3. 任务模型时间轴（创建 / 调度 / 等待）
 

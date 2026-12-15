@@ -588,6 +588,8 @@ FreeRTOS（`examples/bench/freertos_h750`，Kernel f388a5c，ARM_CM7/r0p1 + heap
 - 图解：`docs/DIAGRAMS.md`（蛇形实测内存快照，红框=FP、紫虚线=caller/任务时间轴/无堆/API 选择）；重新生成：`python tools/gen_diagrams.py`。
 - 实测快照：`examples/bench/h750_memflow/run.ps1`（Async/Fast 各 S0–S12）；数据见 `RESULT.md`。
 - 无堆共享栈多活跃帧：`examples/bench/h750_shared_noheap/run.ps1`（S0–S11；SP/FP/stack_base/FP 链；heap=0）；见 DIAGRAMS §2。
+- 纯栈多任务创建/交替/等待：`examples/bench/h750_pingpong_noheap/run.ps1`（S0–S11；A/B 两轮；S7 SP≠FP；heap=0）。
+- 纯栈 HTML 可视化：`docs/visualizer/index.html`；数据校验 `node tools/validate-pure-stack-scenario.mjs` / `node tools/validate-pure-stack-visualizer.mjs`；说明 `docs/visualizer/README.md`；审查 `SCENARIO_REVIEW.md` / `UI_REVIEW.md`。
 - 回归修复：嵌套 fast 内层退出不再结束任务；`TaskExit` 先 `PrepareSwitch(next)`，control SP 回 `stack_base`。
 - 同负载占用 `examples/bench/footprint`：Async text 3572 B vs FreeRTOS 3740 B；
   静态合计 20600 vs 20428 B（+0.84%）；旧完整基准表不是同负载比较。

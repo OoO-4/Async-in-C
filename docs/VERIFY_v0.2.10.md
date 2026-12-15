@@ -98,6 +98,27 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
   0x2407FFA0 → S11 回 system，wrapper/TCB 回收；system TCB 0x24000D58。
 - 图解见 `docs/DIAGRAMS.md` §2；数据见 `examples/bench/h750_shared_noheap/RESULT.md`。
 
+## 纯栈多任务：创建 / 交替 / 条件等待（`h750_pingpong_noheap`）
+
+- `ASYNC_ENABLE_HEAP=0`；entry 静态 bootstrap → wrapper 栈 TCB；`Async_TaskCreateFastStatic` 创建 A、B；
+  A/B 用 `Async_Wait` + `Async_Notify` 两轮 ping-pong；heap=0；无临时 TCB/free。
+- 结果：`local_ok=3`、`mismatch=0`、`CFSR=0`；`turn=0`、`b_done=1`、`a_done=1`、`a_rounds=1`、`b_rounds=2`。
+- S7（A 恢复、B WAIT）：SP=0x2407FE20=stack_base=B 边界，FP=0x2407FEC0=A 帧；B 帧/wrapper_B 保留；
+  S9（B 退出后）：SP=0x2407FE20，stack_base=0x2407FEB8，FP=0x2407FEC0；B 帧/TCB 回收。
+- caller：entry→wrapper_entry、A→wrapper_A、B→wrapper_B（每任务独立根，不跨任务）；GDB 读 S7 saved r7：
+  A→0x2407FF28、B→0x2407FE90、entry→0x2407FFA0；wrapper saved r7=0。
+- 交互式 HTML：`docs/visualizer/index.html`（纯栈版；12 步数据 `scenario.js`）；数据校验
+  `node tools/validate-pure-stack-scenario.mjs` PASS；S0–S11 见 `RESULT.md` 与 `docs/DIAGRAMS.md` §2。
+
+## 纯栈多任务 HTML 可视化（`docs/visualizer/`）
+
+- 12 步 S0–S11 动画：多任务创建（entry→A→B）、A/B 两轮 ping-pong 交替、条件等待/Notify；
+  真实地址栈图；SP/FP/stack_base；5 任务状态；Heap 0 B + 静态 bootstrap/TCB 迁移；静态表。
+- 数据来自 `h750_pingpong_noheap`；`scenario.js` 经独立语义审查 PASS（5 处文字/状态标签已修正）；
+  页面经独立 DOM 审查 PASS（2 Medium + 7 Low；F1 SP 标签裁切、F2 打印字号/分页及低优先级项已修复）。
+- 校验：`node tools/validate-pure-stack-scenario.mjs`、`node tools/validate-pure-stack-visualizer.mjs`、
+  `node --check`、linkedom DOM 冒烟（S4/S6/S7/S8/S9/S11、播放/键盘/重置）全部通过。
+
 ## 回归
 
 | 测试 | 结果 |

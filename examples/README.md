@@ -41,6 +41,15 @@
 - SP/FP 均为当前帧底；FP 链 helper 0x2407FE48 → inner 0x2407FE70 → outer 0x2407FF00 → entry 0x2407FF70 → wrapper 0x2407FFA0；
 - heap=0，无临时 TCB/free；S0–S11 数据见 [bench/h750_shared_noheap/RESULT.md](bench/h750_shared_noheap/RESULT.md)、[DIAGRAMS.md](../docs/DIAGRAMS.md) §2。
 
+## `bench/h750_pingpong_noheap` — 纯栈多任务创建/交替/条件等待
+
+- `ASYNC_ENABLE_HEAP=0`；`entry` 静态 bootstrap；`Async_TaskCreateFastStatic` 创建 A、B；
+- A/B 用 `Async_Wait` + `Async_Notify` 两轮 ping-pong；S7 A 恢复（B WAIT）体现 SP≠FP：
+  SP=stack_base=0x2407FE20（B 边界），FP=0x2407FEC0（A 帧）；B 帧保留；
+  S9 B 退出后 A 恢复：SP=0x2407FE20，sb=0x2407FEB8，FP=0x2407FEC0；
+- heap=0；S0–S11 见 [bench/h750_pingpong_noheap/RESULT.md](bench/h750_pingpong_noheap/RESULT.md)；
+- 交互式 HTML：`docs/visualizer/index.html`（纯栈版；见 [visualizer/README.md](../docs/visualizer/README.md)）。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；

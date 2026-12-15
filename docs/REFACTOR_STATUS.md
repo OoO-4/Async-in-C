@@ -513,3 +513,36 @@ powershell -File tests\compile\matrix.ps1
       stack_base 线；FP 链/5 活跃帧；无堆静态/heap=0）；DIAGRAMS §2、README/EN §2.2。
 - [x] 现有 memory-snapshots Fast 组标为“heap 模式对照”，共享栈多帧/无堆以新图为例。
 - [x] 新图生成器 `shared_stack_noheap()`；SVG/链接校验。
+
+
+## 2026-12-15 22:20–（纯栈多任务 HTML 可视化接口）
+
+- [x] 新增实测 `examples/bench/h750_pingpong_noheap`：无堆 entry→A→B 创建；A/B 条件等待+Notify
+      两轮 ping-pong；S0–S11 SP/FP/sb/TCB/回合/标志；heap=0；local_ok=3、mismatch=0。
+- [x] 关键实测：S7 A 恢复（B WAIT）SP=0x2407FE20=stack_base=B 边界、FP=0x2407FEC0=A 帧；
+      B 帧 [FE20,FE90) 保留；S9 B 退出后 SP=FE20、sb=FEB8、FP=FEC0；FP=SP+8（entry/A/B）。
+- [x] GDB 验证 S7 FP 链：A→wrapper_A FF28、B→wrapper_B FE90、entry→wrapper_entry FFA0；
+      wrapper saved r7=0（根）。caller 不跨任务（entry 创建 A 但非 caller；A 创建 B 但非 caller）。
+- [x] 新增 `docs/visualizer/` 纯栈版 HTML 接口：`index.html/styles.css/app.js/scenario.js` + README/SPEC；
+      12 步动画，任务卡/共享栈/SP-FP/堆与静态区/等待条件/时间轴/静态表；模式 tabs 保留“堆+栈版（下一版）”。
+- [x] 数据校验 `tools/validate-pure-stack-scenario.mjs`：12 步帧/状态/SP/FP/sb/ready/caller/静态迁移/
+      S7/S9/S11 断言；README/EN/DIAGRAMS/TOOLS/TEST_AUDIT/VERIFY 同步。
+- [x] 子代理：ui-builder 实现页面；scenario-verifier 独立校验场景语义（见 `docs/visualizer/SCENARIO_REVIEW.md`）。
+
+
+## 2026-12-15 22:20–23:20（纯栈多任务 HTML 可视化：构建与审查）
+
+- [x] `h750_pingpong_noheap` 实测与 `RESULT.md`：S0–S11；entry→A→B；A/B 两轮 ping-pong；S7 SP=FE20/FP=FEC0；
+      S9 SP=FE20/sb=FEB8/FP=FEC0；heap=0；local_ok=3、mismatch=0。
+- [x] 子代理 scenario-verifier 独立审查 `scenario.js`：实测/帧/LIFO/Notify/caller/FP 链 PASS；
+      F1–F5 已处理（S4 wait_a→—、S6 PASS 说明、S8 SP/FP 文本、system desc、S11 措辞）；
+      审查见 `docs/visualizer/SCENARIO_REVIEW.md`，追加 Lead response。
+- [x] 子代理 ui-builder 实现 `docs/visualizer/{index.html,styles.css,app.js}`（零依赖、纯栈版接口、
+      堆+栈版禁用 tab、动画/步进/速度/循环/键盘/静态表/图例）；数据完全由 `scenario.js` 驱动。
+- [x] 子代理 ui-reviewer 独立审查：数据/教学点/交互/安全 PASS；F1 S6/S8 SP 标签裁切、F2 打印字号/分页
+      及 F3–F9 低优先级项；Lead 已修 F1（pad-bottom 64、MAX_CENTER−22）、F2（打印 9px/表头/行不拆）、
+      F4 skip scroll-margin、F5 checkbox 焦点键盘、F6 leaving badge、F7 表提示计数、F9 stage min-width；
+      F3 对比度部分处理；审查见 `docs/visualizer/UI_REVIEW.md`。
+- [x] 新增 `tools/validate-pure-stack-visualizer.mjs`（视图/alert/caller/TCB/table/pointer 几何）；
+      README/EN/DIAGRAMS/TOOLS/TEST_AUDIT/VERIFY 链接与说明。
+- [x] 浏览器限制：无真实浏览器截图；linkedom DOM 冒烟 + 静态 HTML/CSS/JS/几何校验通过。

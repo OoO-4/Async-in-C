@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="共享栈多任务运行时纯栈版（AsyncFast / ASYNC_ENABLE_HEAP=0）交互式可视化：12 步实测回放、真实地址栈帧、SP/FP/stack_base、条件等待与 Notify。">
+  <title>共享栈多任务运行时 · 纯栈版</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主内容</a>
+
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <div class="brand__tags" id="brand-tags">
+          <span class="tag tag--accent">AsyncFast</span>
+          <span class="tag">ASYNC_ENABLE_HEAP=0</span>
+          <span class="tag tag--zero">heap = 0 B</span>
+          <span class="tag tag--muted">H750 实测</span>
+        </div>
+        <h1 class="brand__title" id="page-title">共享栈多任务运行时 · 纯栈版</h1>
+        <p class="brand__subtitle" id="page-subtitle">AsyncFast / ASYNC_ENABLE_HEAP=0：多任务创建、交替执行、条件等待；heap 全程为 0</p>
+        <p class="brand__measured" id="page-measured">H750 64 MHz · RAM 加载 · examples/bench/h750_pingpong_noheap</p>
+      </div>
+      <div class="brand__side">
+        <div class="mode-tabs" role="tablist" aria-label="运行模式">
+          <button class="mode-tab is-active" id="tab-pure" type="button" role="tab" aria-selected="true" aria-controls="pure-panel" tabindex="0">纯栈版（当前）</button>
+          <button class="mode-tab mode-tab--disabled" id="tab-hybrid" type="button" role="tab" aria-selected="false" aria-controls="hybrid-panel" disabled aria-disabled="true" title="堆 + 栈混合分配为下一版内容，本版未启用">
+            <span>堆+栈版（下一版）</span><span class="mode-tab__badge">下一版</span>
+          </button>
+        </div>
+        <p class="mode-note">本页只展示纯栈模式；「堆+栈版」入口保留但禁用，便于后续扩展。</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="playback-bar" role="region" aria-label="播放控制">
+    <div class="playback-bar__inner">
+      <div class="controls" role="group" aria-label="步骤控制">
+        <button class="btn btn--ghost" id="btn-reset" type="button" title="重置到第一步（R）"><span class="btn__icon" aria-hidden="true">↺</span>重置</button>
+        <button class="btn" id="btn-prev" type="button" title="上一步（←）"><span class="btn__icon" aria-hidden="true">←</span>上一步</button>
+        <button class="btn btn--primary" id="btn-play" type="button" aria-pressed="false" title="播放 / 暂停（Space）"><span class="btn__icon" id="play-icon" aria-hidden="true">▶</span><span id="play-label">播放</span></button>
+        <button class="btn" id="btn-next" type="button" title="下一步（→）">下一步<span class="btn__icon" aria-hidden="true">→</span></button>
+      </div>
+
+      <div class="speed-control" role="group" aria-label="播放速度">
+        <span class="control-label">速度</span>
+        <button class="speed-btn" type="button" data-speed="0.5" aria-pressed="false">0.5×</button>
+        <button class="speed-btn" type="button" data-speed="1" aria-pressed="true">1×</button>
+        <button class="speed-btn" type="button" data-speed="2" aria-pressed="false">2×</button>
+      </div>
+
+      <div class="playback-progress">
+        <div class="playback-progress__text">
+          <span class="step-now" id="step-counter">S0 · 1 / 12</span>
+          <span class="playback-state" id="playback-state">已暂停</span>
+        </div>
+        <div class="progress-track" id="step-progress" role="progressbar" aria-label="步骤进度" aria-valuemin="1" aria-valuemax="12" aria-valuenow="1">
+          <span class="progress-fill" id="progress-fill"></span>
+        </div>
+      </div>
+
+      <label class="loop-toggle" for="chk-loop">
+        <input type="checkbox" id="chk-loop">
+        <span>循环播放</span>
+      </label>
+
+      <div class="kbd-hints" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> 步进 <kbd>Space</kbd> 播放/暂停 <kbd>R</kbd> 重置</div>
+    </div>
+  </div>
+
+  <div class="app" id="app" data-step="S0" data-step-index="0">
+    <div class="pure-panel" id="pure-panel" role="tabpanel" aria-labelledby="tab-pure" tabindex="0">
+      <main class="layout" id="main">
+        <!-- 左栏：任务与调度状态 -->
+        <section class="panel panel--tasks" aria-labelledby="tasks-title">
+          <header class="panel__head">
+            <div>
+              <p class="eyebrow">Tasks &amp; scheduler</p>
+              <h2 id="tasks-title">任务与状态</h2>
+            </div>
+            <span class="panel__hint">状态 · TCB 位置 · caller · 等待条件</span>
+          </header>
+          <div class="task-cards" id="task-cards"></div>
+          <div class="ready-box">
+            <div class="ready-box__head">
+              <h3>就绪队列 <span class="hint">steps[].ready</span></h3>
+              <div class="queue-chips" id="ready-queue"><span class="queue-empty">—</span></div>
+            </div>
+          </div>
+          <div class="callout callout--info" id="caller-note">创建关系 ≠ caller 关系：每个 FastStatic 任务以自己的 wrapper 为根。</div>
+        </section>
+
+        <!-- 中栏：共享栈（主视觉） -->
+        <section class="panel panel--stack" aria-labelledby="stack-title">
+          <header class="panel__head">
+            <div>
+              <p class="eyebrow">Shared stack · real addresses</p>
+              <h2 id="stack-title">共享栈</h2>
+            </div>
+            <span class="panel__hint">高地址在上 · 向下增长<br>只显示当前步骤的帧</span>
+          </header>
+
+          <div class="stack-step" id="stack-step">
+            <span class="step-badge" id="stack-step-id">S0</span>
+            <span class="stack-step__title" id="stack-step-title">main 启动</span>
+            <span class="running-chip" id="stack-running">running: main</span>
+            <span class="active-chip" id="stack-active-frame">activeFrame: main</span>
+          </div>
+
+          <div class="readout" id="stack-readout">
+            <div class="readout__item readout__item--sp" id="readout-item-sp" data-readout="sp">
+              <div class="readout__label"><span class="marker-dot marker-dot--sp" aria-hidden="true"></span>SP <span class="readout__sub">栈顶</span></div>
+              <div class="readout__value" id="readout-sp">—</div>
+              <div class="readout__hint" id="readout-sp-hint">—</div>
+            </div>
+            <div class="readout__item readout__item--fp" id="readout-item-fp" data-readout="fp">
+              <div class="readout__label"><span class="marker-dot marker-dot--fp" aria-hidden="true"></span>FP <span class="readout__sub">帧指针</span></div>
+              <div class="readout__value" id="readout-fp">—</div>
+              <div class="readout__hint" id="readout-fp-hint">—</div>
+            </div>
+            <div class="readout__item readout__item--sb" id="readout-item-sb" data-readout="sb">
+              <div class="readout__label"><span class="marker-dot marker-dot--sb" aria-hidden="true"></span>stack_base <span class="readout__sub">sb</span></div>
+              <div class="readout__value" id="readout-sb">—</div>
+              <div class="readout__hint" id="readout-sb-hint">—</div>
+            </div>
+            <div class="readout__item readout__item--delta" id="readout-item-delta" data-readout="delta">
+              <div class="readout__label">Δ FP − SP</div>
+              <div class="readout__value" id="readout-delta">0 B</div>
+              <div class="readout__hint" id="readout-delta-hint">SP = FP</div>
+            </div>
+          </div>
+
+          <div class="tcb-strip">
+            <span class="tcb-strip__label">当前 TCB</span>
+            <code class="tcb-strip__value" id="readout-tcb">—</code>
+            <span class="tcb-strip__sep" aria-hidden="true"></span>
+            <span class="tcb-strip__label">活跃帧 activeFrame</span>
+            <span class="active-frame-name" id="readout-active-frame">—</span>
+          </div>
+
+          <div class="sp-alert" id="sp-alert" data-tone="equal">
+            <span class="sp-alert__badge" id="sp-alert-badge">SP = FP</span>
+            <p class="sp-alert__text" id="sp-alert-text">—</p>
+          </div>
+
+          <p class="stack-scroll-hint" id="stack-scroll-hint">图较宽时可横向滚动查看完整栈图 →</p>
+          <div class="stack-scroll" id="stack-scroll">
+            <div class="stack-stage" id="stack-stage" data-step="S0" role="group" aria-label="共享栈真实地址视图：高地址在上、向下增长">
+              <!-- 由 app.js 构建：左侧 SP/FP 指针 → 栈帧列 → caller 箭头轨 → 右侧 stack_base 与地址刻度 -->
+            </div>
+          </div>
+
+          <div class="present-frames" id="present-frames"></div>
+          <div class="caller-legend" id="caller-legend"></div>
+          <div class="stack-notes" id="stack-notes"></div>
+        </section>
+
+        <!-- 右栏：堆 / 静态区 + 条件等待 -->
+        <div class="layout__side">
+          <section class="panel panel--heap" aria-labelledby="heap-title">
+            <header class="panel__head">
+              <div>
+                <p class="eyebrow">Heap &amp; .bss</p>
+                <h2 id="heap-title">堆 / 静态区</h2>
+              </div>
+              <span class="zero-pill" id="heap-zero-pill">heap 0 B</span>
+            </header>
+            <div id="heap-body"></div>
+            <div class="migration-summary" id="migration-summary"></div>
+            <div class="static-head">
+              <h3>静态区 .bss</h3>
+              <span class="hint">scenario.statics</span>
+            </div>
+            <div class="static-list" id="static-list"></div>
+            <p class="note" id="migration-note"></p>
+          </section>
+
+          <section class="panel panel--wait" aria-labelledby="wait-title">
+            <header class="panel__head">
+              <div>
+                <p class="eyebrow">Waitables · flags · notify</p>
+                <h2 id="wait-title">条件等待与唤醒</h2>
+              </div>
+              <span class="panel__hint">状态来自 steps[].waits / flags</span>
+            </header>
+            <div class="notify-box" id="notify-box" data-notify="false"></div>
+            <div class="waitables" id="waitable-list"></div>
+            <p class="wait-note" id="wait-note"></p>
+            <div class="flags-head">
+              <h3>条件标志</h3>
+              <span class="hint">steps[].flags</span>
+            </div>
+            <div class="flag-grid" id="flag-grid"></div>
+            <div class="ready-box ready-box--side">
+              <div class="ready-box__head">
+                <h3>就绪队列</h3>
+                <div class="queue-chips" id="ready-queue-side"><span class="queue-empty">—</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <div class="bottom">
+        <!-- 时间轴 + 当前事件 -->
+        <section class="panel panel--timeline" aria-labelledby="timeline-title">
+          <header class="panel__head">
+            <div>
+              <p class="eyebrow">Timeline · S0–S11</p>
+              <h2 id="timeline-title">时间轴与当前事件</h2>
+            </div>
+            <span class="panel__hint">点击节点跳转 · 手动跳转会暂停播放 · 当前节点自动滚入视野</span>
+          </header>
+          <div class="timeline-scroll" id="timeline-scroll">
+            <div class="timeline" id="timeline" role="group" aria-label="步骤时间轴 S0 到 S11"></div>
+          </div>
+          <div class="event-card" id="event-card"></div>
+        </section>
+
+        <!-- 全流程静态表 -->
+        <section class="panel panel--table" aria-labelledby="table-title">
+          <header class="panel__head">
+            <div>
+              <p class="eyebrow">All steps · generated from scenario.js</p>
+              <h2 id="table-title">全流程静态表</h2>
+            </div>
+            <span class="panel__hint">由数据生成 · 静态可读 · 适合打印<br>点击 S 编号跳转</span>
+          </header>
+          <div class="table-wrap" id="table-wrap"></div>
+        </section>
+
+        <!-- 图例与口径 -->
+        <section class="panel panel--legend" aria-labelledby="legend-title">
+          <header class="panel__head">
+            <div>
+              <p class="eyebrow">Legend &amp; conventions</p>
+              <h2 id="legend-title">图例与口径说明</h2>
+            </div>
+            <span class="panel__hint">颜色 / SP·FP / stack_base / caller / 纯栈</span>
+          </header>
+          <div class="legend" id="legend-content"></div>
+        </section>
+
+        <footer class="footer">
+          <p>数据源：<code>docs/visualizer/scenario.js</code>（<span id="footer-measured">H750 实测</span>）。页面全部状态、地址、帧、标志、事件与文案均读取自 <code>window.PURE_STACK_SCENARIO</code>；零外部依赖、无网络请求，可离线双击打开。</p>
+          <p>纯栈版（AsyncFast / <code>ASYNC_ENABLE_HEAP=0</code>）· 堆全程 0 B · 键盘 <kbd>←</kbd>/<kbd>→</kbd> 步进、<kbd>Space</kbd> 播放/暂停、<kbd>R</kbd> 重置。</p>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下一版（堆 + 栈混合）预留面板：本版禁用入口，不渲染内容 -->
+  <div id="hybrid-panel" role="tabpanel" aria-labelledby="tab-hybrid" hidden></div>
+
+  <noscript>
+    <div class="noscript">此可视化需要启用 JavaScript。数据来自同目录的 <code>scenario.js</code>，页面不依赖网络。</div>
+  </noscript>
+
+  <div class="sr-only" id="step-announcer" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="scenario.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
