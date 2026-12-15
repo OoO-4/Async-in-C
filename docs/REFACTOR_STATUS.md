@@ -570,4 +570,5 @@ powershell -File tests\compile\matrix.ps1
   N5 40 B 空闲区紧凑化 + caller viewBox 36 已修并追加附注）。
 - [x] 最终校验：`validate-pure-stack-scenario.mjs`、`validate-pure-stack-visualizer.mjs`、`node --check`、CSS 解析、
   linkedom N1–N5 冒烟全部通过；run.ps1 输出 S0–S13 + HELPER saved_r7/lr。
-- [ ] 待办：真实浏览器目检/打印预览（本环境无浏览器）；最终提交/推送由 Lead 决定。
+- [x] 最终整理：提交 c2c3522 + 本行；推送 `origin` 的 `main`/`v0.2`/`perf/single-thread-async`（均快进）及发布 tag `v0.2.7`/`v0.2.8`/`v0.2.10`；本地实验分支与 dev tags 不推送。
+- [ ] 待办：真实浏览器目检/打印预览（本环境无浏览器）；本机打开 `docs/visualizer/index.html` 做最终目检。
