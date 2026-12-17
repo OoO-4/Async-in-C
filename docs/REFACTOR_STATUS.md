@@ -585,3 +585,23 @@ powershell -File tests\compile\matrix.ps1
 - [x] 仓库现在只保留一种图解格式：`docs/visualizer/index.html`（纯栈多任务 14 步交互版）；
   Markdown 入口/嵌入见 `docs/DIAGRAMS.md`。数据/校验脚本未改。
 - [ ] 待办：真实浏览器目检/打印预览。
+
+
+## 2026-12-17 堆+栈版（同结构 14 步）
+
+- [x] 新增实测 `examples/bench/h750_pingpong_heap`：entry/A 为 Async（heap TCB+帧），B 为 FastStatic
+  （g_boot_b → wrapper_B 栈 TCB+帧）；同结构 A/B ping-pong、条件等待/Notify、S8/S9 sync_helper；
+  heap 峰值 304 B、最终 0 B；8 次 alloc/free；local_ok=3、mismatch=0、CFSR=0。
+- [x] 实测：S7 SP=0x2407FF30（stack，=sb=B 边界）、FP=0x24001880（heap）；S8 helper 0x2407FF08..0x2407FF30、
+  saved r7=0x24001880、saved lr=0x2400067D；S11 A SP=stack_base=0x2407FFC8；S12 heap 304→136；S13 heap→0。
+- [x] 新增 `docs/visualizer/scenario-heap.js`（14 步同结构 + heapBlocks/allocEvents/callers/statics）；
+  `tools/validate-heap-stack-scenario.mjs` 校验 PASS（同结构对比纯栈版、heap 重放、S7–S13）。
+- [x] 纯栈页 `index.html` 的“堆+栈版”tab 启用为链接；堆+栈页 `heap-stack.html` 同结构（UI 由 ui-builder 实现）。
+- [x] 文档：DIAGRAMS（双模式链接/iframe）、README/EN、EXAMPLES、TOOLS、TEST_AUDIT、VERIFY、visualizer README/SPEC-HEAP。
+- [x] 独立复核：scenario-verifier 发现 H1（AsyncTaskStartup caller 8 B 在帧块高地址端，非低端），
+  修正 scenario/validator/UI/文档后复核 PASS（H1–H3 closed）；ui-reviewer 5,577 检查（H1 通过，S1 escaping 需修）。
+- [x] 处理 UI 审查：S1（stack-notes 3 处未转义 → escapeHtml，XSS 107/0）、C1（cross/active/freed/inactive/未分配 对比度，最终 C1 残余 3 项已修并复核）、
+  P1（打印表 8.2–8.8 px、显示 detail、地图可跨页）、W1（重复 B 文案）；heap_dom 3948/0、XSS 107/0、validators PASS；
+  ui-reviewer 最终 5,581 checks/0 failed（C1 残余修完，静态对比度 7.1–10.35）。
+- [x] 整理提交：新增堆+栈示例/页面/数据/校验/文档；`main`/`v0.2` 快进推送；`v0.2.10` 已发布 tag 不移动。
+- [ ] 待办：真实浏览器目检/打印预览。

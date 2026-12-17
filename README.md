@@ -9,7 +9,8 @@
 **项目状态：相对稳定版本 v0.2.10（`v0.2`/`main`；开发线 `refactor/v2.3` 为历史分支）。
 仍属实验项目，生产使用前需按 §8 限制自行评估。**
 
-> **图解（仅 HTML 交互版）**：[打开纯栈多任务 HTML 交互式图解](docs/visualizer/index.html) —— 14 步：多任务创建、A/B 交替、条件等待、S7 后同步调用/返回（S8/S9）、SP/FP 分离；支持步进/自动播放（说明见 [docs/visualizer/README.md](docs/visualizer/README.md)；Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)）。原静态 SVG、生成器与 drawio 参考已移除。
+> **图解（仅 HTML 交互版，两种模式）**：
+> [纯栈版](docs/visualizer/index.html)（AsyncFast，heap=0）｜[堆+栈版](docs/visualizer/heap-stack.html)（Async entry/A heap TCB+帧 + FastStatic B 栈 TCB/帧）——同一 14 步结构：创建、A/B 交替、条件等待、S7 后同步调用/返回、S8/S9、回收；支持步进/自动播放（说明见 [docs/visualizer/README.md](docs/visualizer/README.md)；Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)）。原静态 SVG、生成器与 drawio 参考已移除。
 `v0.1` 保留 v1 原理实验，`refactor/v2`/`v2.2` 保留历史版本，`legacy/` 保留 v1 源码参考。
 
 | 维度 | 状态 |
@@ -60,7 +61,7 @@
 Async / AsyncFast；`inner` 在 helper 返回后 `Async_Yield()` 一次；S0–S12 采集 SP/FP、
 stack_base、heap current/peak、TCB。N=1、size64；实测 `mismatch=0`、`CFSR=0`。
 
-> 静态 SVG 图解已移除；仓库仅保留纯栈多任务的 HTML 交互式图解（[docs/visualizer/index.html](docs/visualizer/index.html)）。下面的实测 caller/帧关系与数据表保留，静态图不在此重绘。
+> 静态 SVG 图解已移除；仓库仅保留 HTML 交互式图解（[纯栈版](docs/visualizer/index.html) / [堆+栈版](docs/visualizer/heap-stack.html)）。下面的实测 caller/帧关系与数据表保留，静态图不在此重绘。
 
 新的执行流/caller 关系（实测）：
 - **Async**：control/outer 由 `AsyncTaskStartup` 调用，其 **8 B caller 帧**随任务帧一起拷入 heap
@@ -108,11 +109,17 @@ AsyncFast 栈 TCB 0x2407FFA0、outer SP 0x2407FF30、inner SP 0x2407FEA0、helpe
   [examples/bench/h750_shared_noheap/RESULT.md](examples/bench/h750_shared_noheap/RESULT.md)。
   没有堆时仍要求 AsyncFast 的进入/退出 LIFO（本例为单链嵌套）；`-NoHeap` QEMU 回归见 §4.1。
 
-**交互式动画版**：[docs/visualizer/index.html](docs/visualizer/index.html) 把这里的无堆共享栈扩展为
-“多任务创建 + A/B 交替 + 条件等待 + 同步调用/返回”的 14 步动画（A/B 为两个 FastStatic 任务；
-S7 展示 SP/FP 分离，S8/S9 展示 A 同步调用普通 C 函数 `sync_helper` 并返回，S11/S13 展示回收；
-heap 全程 0）。说明见 [docs/visualizer/README.md](docs/visualizer/README.md)，
-实测见 `examples/bench/h750_pingpong_noheap`。
+**交互式图解（两种模式，同一 14 步结构）**：
+
+- **纯栈版**：[docs/visualizer/index.html](docs/visualizer/index.html) —— entry/A/B 全部 FastStatic（heap=0）；
+  S7 展示 SP/FP 分离，S8/S9 展示 A 同步调用 `sync_helper` 并返回，S11/S13 展示回收；
+  实测 `examples/bench/h750_pingpong_noheap`；
+- **堆+栈版**：[docs/visualizer/heap-stack.html](docs/visualizer/heap-stack.html) —— entry/A 为 Async
+  （heap TCB+帧），B 为 FastStatic（栈 TCB+帧）；heap 峰值 304 B、最终 0 B；S7 展示 SP 在栈/FP 在 heap 的跨区分离，
+  S8/S9 helper 在共享栈，S11 B 栈帧回收后 A 的 SP 回 stack_base，S12/S13 heap 帧/TCB 逐层释放；
+  实测 `examples/bench/h750_pingpong_heap`。
+
+说明见 [docs/visualizer/README.md](docs/visualizer/README.md)，Markdown 入口/嵌入预览见 [docs/DIAGRAMS.md](docs/DIAGRAMS.md)。
 
 ### 2.3 任务模型时间轴（创建 / 调度 / 等待）
 
@@ -344,7 +351,9 @@ QEMU 无堆回归：
 | 实测内存快照/时间轴 | `./examples/bench/h750_memflow/run.ps1` | PASS：Async/Fast 各 S0–S12，mismatch=0 |
 | 无堆共享栈多活跃帧 | `./examples/bench/h750_shared_noheap/run.ps1` | PASS：S0–S11，heap=0、FP 链/stack_base 实测，mismatch=0 |
 | 纯栈多任务创建/交替/等待 + 同步调用 | `./examples/bench/h750_pingpong_noheap/run.ps1` | PASS：S0–S13（14 步），A/B 两轮交替，S8/S9 同步调用/返回，heap=0，mismatch=0 |
+| 堆+栈多任务（Async entry/A + FastStatic B） | `./examples/bench/h750_pingpong_heap/run.ps1` | PASS：S0–S13（14 步），heap 峰值 304 B/最终 0 B，S8 helper saved r7/lr 实测，mismatch=0 |
 | 纯栈可视化数据/语法/视图 | `node tools/validate-pure-stack-scenario.mjs` + `node tools/validate-pure-stack-visualizer.mjs` + `node --check` | PASS：14 步自洽、S7/S8/S9/S11 SP/FP/sb/帧/helper/alert/pointer 断言 |
+| 堆+栈可视化数据/同结构/视图 | `node tools/validate-heap-stack-scenario.mjs` + `node tools/validate-heap-stack-visualizer.mjs` | PASS：14 步同结构、heap 块/current/peak、S7–S13、caller/静态区/视图/alert |
 | TCM/ITCM/跳板 | `./examples/bench/h750_stack/run.ps1` | PASS：AXI/DTCM/StaticTcm/CodeItcm |
 | 新旧定时器队列 | `./examples/bench/h750_timer/run.ps1` | PASS：4 组合独立重测 |
 | 内部 Flash 运行 | `./examples/bench/h750_flash/run.ps1` | PASS：镜像保留，不改选项字节 |

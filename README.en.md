@@ -44,7 +44,7 @@ heap TCB still exists at creation and is freed when the task starts. Non-top fas
 
 ## 2. Cost model
 
-> **Diagram (HTML-only)**: [Open the pure-stack multi-task HTML interactive diagram](docs/visualizer/index.html) — 14 steps: task creation, A/B alternation, conditional waits, and an ordinary-C synchronous call/return (`sync_helper`) while B is suspended; SP/FP separation at S7, helper frame below the B frame at S8, return at S9 (see [docs/visualizer/README.md](docs/visualizer/README.md); Markdown entry / embedded preview: [docs/DIAGRAMS.md](docs/DIAGRAMS.md)). Static SVG diagrams, the generator and the drawio reference were removed.
+> **Diagram (HTML-only, two modes)**: [Pure-stack](docs/visualizer/index.html) (AsyncFast, heap=0) | [Heap+stack](docs/visualizer/heap-stack.html) (Async entry/A heap TCB+frames + FastStatic B stack TCB/frames) — same 14-step structure: task creation, A/B alternation, conditional waits, S7 sync call/return, S8/S9, reclamation (see [docs/visualizer/README.md](docs/visualizer/README.md); Markdown entry / embedded preview: [docs/DIAGRAMS.md](docs/DIAGRAMS.md)). Static SVG diagrams, the generator and the drawio reference were removed.
 
 | Operation | Heap | Frame copy | Notes |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ body compiled as Async and AsyncFast; `inner` calls `Async_Yield()` after the he
 capture SP/FP, `stack_base`, heap current/peak and TCB. N=1, size64; measured `mismatch=0`,
 `CFSR=0`.
 
-> Static SVG diagrams were removed; the repository keeps only the pure-stack multi-task HTML interactive diagram ([docs/visualizer/index.html](docs/visualizer/index.html)). The measured caller/frame relations and data tables below are kept; no static figure is redrawn.
+> Static SVG diagrams were removed; the repository keeps only the HTML interactive diagrams ([pure-stack](docs/visualizer/index.html) / [heap+stack](docs/visualizer/heap-stack.html)). The measured caller/frame relations and data tables below are kept; no static figure is redrawn.
 
 Measured caller relations:
 - **Async**: control/outer are called by `AsyncTaskStartup`; its **8 B caller frame** is copied
@@ -299,7 +299,9 @@ task entry (`naked_task`).
 | Measured memory snapshots/timeline | `examples\bench\h750_memflow\run.ps1` | PASS: S0–S12 for Async/Fast, mismatch=0 |
 | No-heap shared-stack multi-frame | `examples\bench\h750_shared_noheap\run.ps1` | PASS: S0–S11, heap=0, FP chain/stack_base measured, mismatch=0 |
 | Pure-stack multi-task create/alternate/wait + sync call | `examples\bench\h750_pingpong_noheap\run.ps1` | PASS: S0–S13 (14 steps), A/B two rounds, S8/S9 sync call/return, heap=0, mismatch=0 |
+| Heap+stack multi-task (Async entry/A + FastStatic B) | `examples\bench\h750_pingpong_heap\run.ps1` | PASS: S0–S13 (14 steps), heap peak 304 B/final 0 B, S8 helper saved r7/lr measured, mismatch=0 |
 | Pure-stack visualizer data/syntax/views | `node tools/validate-pure-stack-scenario.mjs` + `node tools/validate-pure-stack-visualizer.mjs` + `node --check` | PASS: 14 steps, S7/S8/S9/S11 SP/FP/sb/frame/helper/alert/pointer assertions |
+| Heap+stack visualizer data/same structure/views | `node tools/validate-heap-stack-scenario.mjs` + `node tools/validate-heap-stack-visualizer.mjs` | PASS: 14 steps same structure, heap blocks/current/peak, S7–S13, caller/statics/views/alerts |
 | TCM/ITCM/trampoline | `examples\bench\h750_stack\run.ps1` | PASS: AXI/DTCM/StaticTcm/CodeItcm |
 | Old/new timer queue | `examples\bench\h750_timer\run.ps1` | PASS: 4 isolated combinations |
 | Internal flash run | `examples\bench\h750_flash\run.ps1` | PASS: image left, option bytes untouched |

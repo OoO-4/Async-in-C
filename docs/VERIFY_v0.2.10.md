@@ -115,10 +115,21 @@ N=1/2/4/8 peak = 384/592/992/1792；size16/256、depth4 均 mismatch=0。
 - 交互式 HTML：`docs/visualizer/index.html`（纯栈版；14 步数据 `scenario.js`）；数据校验
   `node tools/validate-pure-stack-scenario.mjs` PASS；S0–S13 见 `RESULT.md`。
 
+## 堆+栈多任务（`h750_pingpong_heap`，14 步 S0–S13）
+
+- `ASYNC_ENABLE_HEAP=1`；entry/A 为 Async（heap TCB+帧）；B 为 FastStatic（静态 g_boot_b 0x240015F8 → wrapper_B 0x2407FFA0 栈 TCB + 栈帧 0x2407FF30..0x2407FFA0）。
+- 与纯栈版同一结构：A/B 两轮 ping-pong、条件等待/Notify、S7 后 sync_helper 同步调用/返回。
+- heap 峰值 304 B（entry TCB 40 + entry 帧块 96 + A TCB 40 + A 帧块 128）、最终 0 B；8 次 alloc/free。
+- S7：SP=0x2407FF30（stack，=stack_base=B 边界）、FP=0x24001880（heap，A 帧）；B/wrapper_B 栈帧保留；S8：helper 0x2407FF08..0x2407FF30、SP=FP=0x2407FF08、sb=0x2407FF30；saved r7=0x24001880、saved lr=0x2400067D（→0x2400067C）。
+- S11：B 栈帧回收，A SP=stack_base=0x2407FFC8、FP=A heap；S12：A heap 帧/TCB 释放（304→136）；S13：entry 释放（136→0）；system 静态 TCB 0x24011810。
+- 结果：local_ok=3、mismatch=0、CFSR=0；turn/b_done/a_done=0/1/1；rounds 1/2。
+- HTML：`docs/visualizer/heap-stack.html`；数据 `scenario-heap.js`；校验 `node tools/validate-heap-stack-scenario.mjs` + `validate-heap-stack-visualizer.mjs` PASS。
+
 ## 纯栈多任务 HTML 可视化（`docs/visualizer/`）
 
 - 14 步 S0–S13 动画：多任务创建（entry→A→B）、A/B 两轮 ping-pong 交替、条件等待/Notify、
   S8/S9 同步调用/返回；真实地址栈图；SP/FP/stack_base；5 任务状态；Heap 0 B + 静态 bootstrap/TCB 迁移；静态表。
+- 堆+栈版：`docs/visualizer/heap-stack.html`（同一 14 步结构；heap 块图 + 共享栈图、跨区 SP/FP、caller、alloc/free 账本）。
 - 数据来自 `h750_pingpong_noheap`；`scenario.js` 经独立语义审查 PASS（5 处文字/状态标签已修正）；
   页面经独立 DOM 审查 PASS（2 Medium + 7 Low；F1 SP 标签裁切、F2 打印字号/分页及低优先级项已修复）。
 - 校验：`node tools/validate-pure-stack-scenario.mjs`、`node tools/validate-pure-stack-visualizer.mjs`、

@@ -53,6 +53,15 @@
 - heap=0；S0–S13（14 步）见 [bench/h750_pingpong_noheap/RESULT.md](bench/h750_pingpong_noheap/RESULT.md)；
 - 交互式 HTML：`docs/visualizer/index.html`（纯栈版；见 [visualizer/README.md](../docs/visualizer/README.md)）。
 
+## `bench/h750_pingpong_heap` — 堆+栈版：Async entry/A + FastStatic B（同结构 14 步）
+
+- `ASYNC_ENABLE_HEAP=1`；entry/A 为 Async（heap TCB+帧），B 为 FastStatic（静态 g_boot_b → wrapper_B 栈 TCB + 栈帧）；
+- 与纯栈版同一结构：A/B 两轮 ping-pong、条件等待/Notify、S7 后 `sync_helper` 同步调用/返回；
+- heap 峰值 304 B、最终 0 B；S7 SP=0x2407FF30（stack）、FP=0x24001880（heap）；S8 helper 0x2407FF08..0x2407FF30；
+  S11 B 栈帧回收后 A 的 SP=stack_base=0x2407FFC8；S12 A heap 帧/TCB 释放（304→136）；S13 heap→0；
+- 数据见 [bench/h750_pingpong_heap/RESULT.md](bench/h750_pingpong_heap/RESULT.md)；
+- 交互式 HTML：`docs/visualizer/heap-stack.html`（堆+栈版；见 [visualizer/README.md](../docs/visualizer/README.md)）。
+
 ## `bench/freertos_h750` — FreeRTOS 同逻辑对比
 
 - FreeRTOS-Kernel `f388a5c`（ARM_CM7/r0p1、heap_4）；

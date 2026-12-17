@@ -1,6 +1,16 @@
-# 纯栈版多任务运行时可视化
+# 多任务运行时可视化（纯栈版 / 堆+栈版）
 
-一个零依赖、可离线打开的单页 HTML 动画，用来解释 **纯栈方案（AsyncFast / `ASYNC_ENABLE_HEAP=0`）**下：
+两个零依赖、可离线打开的 HTML 页面，**同一 14 步结构**、同一套布局/控制/时间轴/静态表：
+
+| 模式 | 页面 | 分配 | 实测 |
+| --- | --- | --- | --- |
+| **纯栈版** | [index.html](index.html) | entry/A/B 全部 FastStatic；heap=0 | [h750_pingpong_noheap](../../examples/bench/h750_pingpong_noheap/RESULT.md) |
+| **堆+栈版** | [heap-stack.html](heap-stack.html) | entry/A = Async（heap TCB+帧）；B = FastStatic（栈 TCB/帧） | [h750_pingpong_heap](../../examples/bench/h750_pingpong_heap/RESULT.md) |
+
+两页顶部模式 tabs 可互相切换。下面先说明纯栈版（其余通用控制/时间轴/校验同样适用于堆+栈版），
+再单列“堆+栈版”差异。堆+栈版规格见 [SPEC-HEAP.md](SPEC-HEAP.md)。
+
+纯栈版用来解释 **纯栈方案（AsyncFast / `ASYNC_ENABLE_HEAP=0`）**下：
 
 - **多任务创建**：`entry` 用静态 `entry_bootstrap` 启动；`entry` 通过 `Async_TaskCreateFastStatic`
   创建 A，A 再创建 B；静态 bootstrap → READY → 首次调度时迁到 wrapper 栈 TCB；
@@ -11,14 +21,15 @@
 - **堆 / 栈分配与活跃情况**：heap 始终为 0；静态 `.bss` bootstrap/TCB；共享栈上同时保留多个
   活跃/挂起帧；SP / FP / stack_base 的真实地址与分离关系。
 
-页面顶部保留“堆+栈版（下一版）”禁用入口，当前只实现**纯栈版**接口。
+页面顶部的“堆+栈版”入口已启用，链接到同结构的 `heap-stack.html`。
 
 ## 打开方式
 
 直接双击打开：
 
 ```
-docs/visualizer/index.html
+docs/visualizer/index.html        # 纯栈版
+docs/visualizer/heap-stack.html   # 堆+栈版
 ```
 
 或起本地静态服务器（任选其一）：
@@ -28,16 +39,16 @@ python -m http.server 8000
 # 浏览器打开 http://127.0.0.1:8000/docs/visualizer/
 ```
 
-无需构建、无外部依赖、不加载 CDN/网络字体；`index.html` 顺序加载 `scenario.js`、`app.js` 和 `styles.css`。
+无需构建、无外部依赖、不加载 CDN/网络字体；纯栈页加载 `scenario.js`+`app.js`，堆+栈页加载 `scenario-heap.js`+`heap-stack-app.js`，共用 `styles.css`（堆+栈另加 `heap-stack.css`）。
 
 ## 页面内容
 
 | 区域 | 内容 |
 | --- | --- |
-| 顶部 | 标题、模式标签（纯栈版当前 / 堆+栈版下一版）、播放控制、速度、步骤进度 |
+| 顶部 | 标题、模式标签（纯栈版 / 堆+栈版，可互跳）、播放控制、速度、步骤进度 |
 | 任务与状态 | `main/system/entry/A/B` 状态（RUN/READY/WAIT/EXIT/…）、TCB 位置（静态/栈 wrapper）、caller、等待条件；就绪队列 |
 | 共享栈 | 真实地址栈图：main/start、system、wrapper+TCB、entry/A/B 帧、**sync_helper 同步调用帧**；红框=活跃 FP 帧；SP/FP 指针；`stack_base`；同任务 caller 箭头（含 `A→sync_helper`） |
-| 堆 / 静态区 | Heap 0 B；`entry_bootstrap`、`g_boot_a`、`g_boot_b`、system TCB 静态区及其迁移/失效状态 |
+| 堆 / 静态区 | 纯栈：Heap 0 B + 静态 bootstrap/TCB；堆+栈：Heap 块图 + 账本（current/peak/alloc/free）+ 静态区 |
 | 条件与等待 | `wait_entry` / `wait_a` / `wait_b` 条件与状态；`g_turn`、`g_b_done`、`g_a_done`；Notify 高亮 |
 | 时间轴 | S0–S13 十四步；点击跳转 |
 | 事件与关键点 | 当前 event/detail；S7/S8/S9/S11 关键提示 |
@@ -45,11 +56,13 @@ python -m http.server 8000
 
 ## 控制
 
+两种模式通用：
+
 - `重置 / 上一步 / 播放或暂停 / 下一步`；速度 `0.5× / 1× / 2×`；
 - 时间轴节点点击跳转；`←/→` 步进；`Space` 播放/暂停；`R` 重置；
 - 自动播放到 S13 停止；手动操作会暂停自动播放；`prefers-reduced-motion` 下关闭动画。
 
-## 为什么重点看 S7、S8、S9、S11
+## 纯栈版：为什么重点看 S7、S8、S9、S11
 
 场景是 **A/B 两个 FastStatic 任务在共享栈上嵌套交替**（LIFO），并在 S7 后插入一次普通 C 同步调用：
 
@@ -83,23 +96,58 @@ python -m http.server 8000
 - 静态 bootstrap 只在任务首次调度前使用：`entry_bootstrap → g_boot_a → g_boot_b`，
   调度时迁到 wrapper 栈 TCB，旧 bootstrap 不再引用；静态地址因新增 helper/g_sink 重新测量。
 
+## 堆+栈版（heap-stack.html）
+
+同一 14 步结构，但分配改为混合：
+
+- **entry、A = Async**：heap TCB+帧（entry TCB 0x240017C8 / 帧 0x240017F0..0x24001840，FP=0x240017F8；
+  A TCB 0x24001850 / 帧 0x24001878..0x240018E8，FP=0x24001880；帧块高地址端各含 8 B `AsyncTaskStartup` caller 帧）；
+- **B = AsyncFast + FastStatic**：静态 `g_boot_b` 0x240015F8 → `wrapper_B` 栈 TCB 0x2407FFA0 +
+  栈帧 0x2407FF30..0x2407FFA0（FP=0x2407FF38，SP=0x2407FF30）；
+- **helper**：普通 C，共享栈帧（S8：0x2407FF08..0x2407FF30）；
+- **heap**：峰值 304 B（entry/A TCB+帧块），最终 0 B；8 次 alloc/free。
+
+关键步：
+
+- **S7**：B 挂起、A 恢复；`SP=stack_base=B 栈帧底 0x2407FF30`（stack），`FP=A heap 帧 0x24001880`（heap）；
+  B/wrapper_B 栈帧保留在 stack；A/entry heap 帧与 TCB 保留在 heap——**SP/FP 跨区分离**。
+- **S8**：helper 帧 0x2407FF08..0x2407FF30 位于 B 栈帧下方；`SP=FP=0x2407FF08`；`sb=0x2407FF30`；
+  B 栈帧保留；A FP 仍为 heap 0x24001880；caller=A（跨区普通 C 调用）；GDB saved r7=0x24001880、
+  saved lr=0x2400067D（→返回 task_a 0x2400067C）。
+- **S9**：返回后 SP=0x2407FF30、FP=A heap 0x24001880；B 栈帧保留。
+- **S11**：B 栈帧/wrapper 回收；**A 的 SP=stack_base=0x2407FFC8**（纯栈版是旧 B 边界 0x2407FE20），
+  FP=A heap；heap 仍 304 B。
+- **S12**：A 的 heap 帧块 128 B+TCB 40 B 释放，heap 304→136 B；entry 恢复，SP=0x2407FFC8、FP=entry heap 0x240017F8。
+- **S13**：entry 的 heap 帧块 96 B+TCB 40 B 释放，heap 136→0 B；system 静态 TCB 0x24011810；stack 仅 mainbase+system。
+
+页面额外内容：
+
+- **Heap 块图**：按 0x240017C0..0x240018F0（304 B）定标，显示 TCB/帧块（8 头 + 帧 + 高地址端 8 B caller 段）、FP、活跃/挂起/已回收；
+- **双区指针**：SP 始终在 stack；FP 在 heap 或 stack（按步骤）；跨区告警；不把 FP 画到错误区域；
+- **caller**：`AsyncTaskStartup→entry/A`（heap 8 B caller root）、`wrapper_B→B`（栈根）、
+  `A(heap)→sync_helper(stack)`（S8 跨区普通 C 调用）；不画创建关系为 caller；
+- **Heap 账本**：arena 0x240017C0..0x240117C0（64 KiB）、current/peak 曲线、8 条 alloc/free 事件、live/freed；
+- **静态区**：system TCB 0x24011810、g_boot_b 0x240015F8（S5→S6 迁移）、g_sink 0x24001628、g_heap 0x240017C0。
+
 ## 数据来源与口径
 
-- S0–S13 的 SP/FP/stack_base、帧地址、TCB/静态地址均来自 H750 实测（新增 helper 后重新测量）：
-  [examples/bench/h750_pingpong_noheap](../../examples/bench/h750_pingpong_noheap/README.md) /
-  [RESULT.md](../../examples/bench/h750_pingpong_noheap/RESULT.md)；
-- 场景数据：[scenario.js](scenario.js)；实现规格：[SPEC.md](SPEC.md)；
-- 本版为 **纯栈版**；`scenario.js` 的结构（task/frames/steps/flags/waitables/staticState）
-  为后续“堆+栈版”扩展预留；
-- 动效只用于帮助理解顺序和 FP/SP 关系，数值与状态以 `scenario.js` 为准。
+- 纯栈版：S0–S13 SP/FP/stack_base、帧地址、TCB/静态地址来自 H750 实测：
+  [h750_pingpong_noheap/RESULT.md](../../examples/bench/h750_pingpong_noheap/RESULT.md)；数据 [scenario.js](scenario.js)，规格 [SPEC.md](SPEC.md)；
+- 堆+栈版：S0–S13、heap 块/地址、alloc/free 事件、helper saved r7/lr 来自 H750 实测：
+  [h750_pingpong_heap/RESULT.md](../../examples/bench/h750_pingpong_heap/RESULT.md)；数据 [scenario-heap.js](scenario-heap.js)，规格 [SPEC-HEAP.md](SPEC-HEAP.md)；
+- 动效只用于帮助理解顺序与 SP/FP 关系，数值与状态分别以 `scenario.js` / `scenario-heap.js` 为准。
 
 ## 校验
 
 ```powershell
-node tools\validate-pure-stack-scenario.mjs    # 14 步数据自洽 + S7/S8/S9/S11 断言
-node tools\validate-pure-stack-visualizer.mjs  # 视图/alert/caller/TCB/table/pointer 几何
+node tools\validate-pure-stack-scenario.mjs    # 纯栈 14 步数据 + S7/S8/S9/S11 断言
+node tools\validate-pure-stack-visualizer.mjs  # 纯栈视图/alert/caller/TCB/table/pointer 几何
+node tools\validate-heap-stack-scenario.mjs    # 堆+栈 14 步与纯栈同结构 + heap 重放/S7–S13
+node tools\validate-heap-stack-visualizer.mjs  # 堆+栈视图/alert/跨区 caller/heap/S7–S13
 node --check docs\visualizer\scenario.js
 node --check docs\visualizer\app.js
+node --check docs\visualizer\scenario-heap.js
+node --check docs\visualizer\heap-stack-app.js
 ```
 
 数据校验覆盖：帧存在/不重叠、activeFrame 与 FP 一致、任务状态与帧存在、就绪队列、等待状态、
@@ -119,9 +167,13 @@ S7/S8/S9/S11 的 SP/FP/sb/帧集合与 helper 调用/返回、S13 回收、point
 > `examples/bench/h750_pingpong_noheap/RESULT.md`。
 > 同步扩展复核：场景 PASS（G1–G3 已修）；UI PASS（N1–N4 已修，N5 紧凑空闲区与 caller viewBox 已修）；
 > 最终 `app.js`/`styles.css`/`index.html`/`scenario.js` 校验与 linkedom 冒烟通过。
+>
+> **堆+栈版审查**：[HEAP_SCENARIO_REVIEW.md](HEAP_SCENARIO_REVIEW.md)（先发现 H1 frame/caller 顺序反了，修正后复核 PASS）、
+> [HEAP_UI_REVIEW.md](HEAP_UI_REVIEW.md)（H1 修复后检查，S1 escaping/C1 对比度/P1 打印/W1 文案已处理，见文末 re-check）。
+> 堆+栈页最终校验：`validate-heap-stack-scenario.mjs`、`validate-heap-stack-visualizer.mjs`、linkedom 冒烟、XSS 测试通过。
 
 ## 已知限制
 
 - 无浏览器环境时只能做数据/语法/静态 DOM 检查；视觉细节以实际打开为准。
-- 本版只做单场景（两轮 ping-pong + 一次同步调用/返回的纯栈多任务）；堆+栈混合场景与更多等待类型在下一版接口中扩展。
-- 动画是解释性呈现，不是指令周期级模拟；地址/帧大小/状态来自 `RESULT.md` 的实测快照。
+- 两种模式都只覆盖该 ping-pong + 同步调用/返回场景；更多等待类型/任务图可在同一数据接口扩展。
+- 动画是解释性呈现，不是指令周期级模拟；地址/帧大小/状态来自各自 `RESULT.md` 的实测快照。

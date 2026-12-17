@@ -134,6 +134,9 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 - 无堆共享栈：S5 活跃帧 wrapper/entry/outer/inner 在 sb=0x2407FE70 之上，helper 在 0x2407FE48..0x2407FE70；
   FP 链 helper FE48→inner FE70→outer FF00→entry FF70→wrapper FFA0（GDB 读取 saved r7 验证）；
   SP=FP=当前帧底；heap=0；S11 退出回 system，wrapper/TCB 回收。
+- 堆+栈多任务（h750_pingpong_heap，14 步 S0–S13）：entry/A 为 Async（heap TCB+帧），B 为 FastStatic（静态 g_boot_b→wrapper_B 栈 TCB+帧）；
+  heap 峰值 304 B/最终 0 B；S7 SP=0x2407FF30（stack）、FP=0x24001880（heap）；S8 helper 0x2407FF08..0x2407FF30、saved r7=0x24001880/saved lr=0x2400067D；
+  S11 B 栈帧回收后 A SP=stack_base=0x2407FFC8；S12 A heap 帧/TCB 释放（304→136）；S13 heap→0；mismatch=0。
 - 纯栈多任务（h750_pingpong_noheap，14 步 S0–S13）：entry 创建 A、A 创建 B，A/B 通过 Async_Wait/Notify 两轮交替；
   S7 A 恢复（B WAIT）：SP=0x2407FE20=stack_base=B 边界，FP=0x2407FEC0=A 帧；B 帧保留；
   **S8 A 同步调用 sync_helper**：helper 帧 0x2407FDF8..0x2407FE20（40 B）位于 B 帧下方，SP=FP=0x2407FDF8，
@@ -158,6 +161,8 @@ inner SP（示例为 0x2407FEA0），而不是 `stack_base`。修复：切换前
 | **实测内存快照/时间轴** | `h750_memflow` Async/Fast 各 S0–S12；mismatch=0（见 §2.5） |
 | **无堆共享栈多活跃帧** | `h750_shared_noheap` S0–S11，heap=0，SP/FP/stack_base/FP 链实测；mismatch=0（见 §2.5） |
 | **纯栈多任务创建/交替/等待/同步调用** | `h750_pingpong_noheap` S0–S13；A/B 两轮、S7 SP≠FP、S8/S9 sync_helper 调用/返回、S11 回收；heap=0；mismatch=0（见 §2.5） |
+| **堆+栈多任务（Async entry/A + FastStatic B）** | `h750_pingpong_heap` S0–S13；heap 峰值 304/最终 0 B；S7 跨区 SP/FP；S8 helper saved r7/lr；S11/S12/S13 回收；mismatch=0 |
+| **堆+栈可视化数据/同结构/视图** | `node tools/validate-heap-stack-scenario.mjs` + `validate-heap-stack-visualizer.mjs`：14 步同结构、heap 块/current/peak、caller/静态区/alert、S7–S13 断言 |
 | **纯栈 HTML 可视化** | `node tools/validate-pure-stack-scenario.mjs` + `validate-pure-stack-visualizer.mjs`：14 步、S7/S8/S9/S11、caller 不跨任务（含 A→sync_helper）、S13 回收、pointer/alert；独立语义审查 PASS；DOM 审查 PASS（2 Medium 已修复）；同步扩展后重跑校验 |
 | **AsyncFast TCB 进栈（v0.2.10）** | 链式/交替/RAM/TCM/ITCM 重跑；全部 mismatch=0（见 §4.0） |
 

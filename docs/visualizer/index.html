@@ -27,11 +27,11 @@
       <div class="brand__side">
         <div class="mode-tabs" role="tablist" aria-label="运行模式">
           <button class="mode-tab is-active" id="tab-pure" type="button" role="tab" aria-selected="true" aria-controls="pure-panel" tabindex="0">纯栈版（当前）</button>
-          <button class="mode-tab mode-tab--disabled" id="tab-hybrid" type="button" role="tab" aria-selected="false" aria-controls="hybrid-panel" disabled aria-disabled="true" title="堆 + 栈混合分配为下一版内容，本版未启用">
-            <span>堆+栈版（下一版）</span><span class="mode-tab__badge">下一版</span>
-          </button>
+          <a class="mode-tab" id="tab-hybrid" href="heap-stack.html" role="tab" aria-selected="false" title="堆+栈版：Async entry/A（heap TCB+帧）+ FastStatic B（栈 TCB/帧）；同结构 14 步">
+            <span>堆+栈版</span><span class="mode-tab__badge">已启用</span>
+          </a>
         </div>
-        <p class="mode-note">本页只展示纯栈模式；「堆+栈版」入口保留但禁用，便于后续扩展。</p>
+        <p class="mode-note">两种模式：纯栈版（AsyncFast，heap=0）与堆+栈版（Async heap + FastStatic 栈）；当前为纯栈版。</p>
       </div>
     </div>
   </header>
@@ -252,8 +252,6 @@
     </div>
   </div>
 
-  <!-- 下一版（堆 + 栈混合）预留面板：本版禁用入口，不渲染内容 -->
-  <div id="hybrid-panel" role="tabpanel" aria-labelledby="tab-hybrid" hidden></div>
 
   <noscript>
     <div class="noscript">此可视化需要启用 JavaScript。数据来自同目录的 <code>scenario.js</code>，页面不依赖网络。</div>

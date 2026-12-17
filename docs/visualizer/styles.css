@@ -278,6 +278,7 @@ code, .mono {
 }
 
 .mode-tab {
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
